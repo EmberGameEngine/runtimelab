@@ -190,6 +190,16 @@ GlobalizationNative_LoadICUData(const char* path)
     }
 #endif
 
+#if defined(__EMSCRIPTEN__)
+    // NAOT-LLVM: on browser, the JS host loads the data file ("wasm_load_icu_data") before the managed code runs.
+    if (!isDataSet)
+    {
+        log_shim_error("The ICU data was not loaded by the host.");
+        return 0;
+    }
+
+    return GlobalizationNative_LoadICU();
+#else
 #ifdef TARGET_WASM
     extern char static_icu_data; // Linked-in data packaged via "icu_data_lib".
     const char *icu_data = &static_icu_data;
@@ -211,6 +221,7 @@ GlobalizationNative_LoadICUData(const char* path)
     }
 
     return GlobalizationNative_LoadICU();
+#endif // !__EMSCRIPTEN__
 }
 
 int32_t GlobalizationNative_LoadICU(void)

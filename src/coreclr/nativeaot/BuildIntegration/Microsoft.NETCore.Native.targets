@@ -696,7 +696,8 @@ The .NET Foundation licenses this file to you under the MIT license.
       <NativeLibrary Include="$(IlcFrameworkNativePath)libicui18n.a" />
       <NativeLibrary Include="$(IlcFrameworkNativePath)libicudata.a" />
       <NativeLibrary Include="$(IlcFrameworkNativePath)libSystem.Globalization.Native.a" />
-      <NativeLibrary Include="$(IlcFrameworkNativePath)libSystem.Globalization.Native.Icudt.a" />
+      <!-- NAOT-LLVM: the JS host loads the data file of the browser ("DotNetJsApi.targets"). -->
+      <NativeLibrary Include="$(IlcFrameworkNativePath)libSystem.Globalization.Native.Icudt.a" Condition="'$(_targetOS)' != 'browser' or '$(DotNetJsApi)' != 'true'" />
     </ItemGroup>
 
     <ItemGroup>

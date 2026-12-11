@@ -23,6 +23,8 @@
   </PropertyGroup>
 
   <PropertyGroup>
+    <!-- The WebAssembly SDK takes an unset value as invariant, while the compilation links the ICU libraries then. -->
+    <InvariantGlobalization Condition="'$(InvariantGlobalization)' == '' and '$(UsingMicrosoftNETSdkWebAssembly)' == 'true'">false</InvariantGlobalization>
     <LinkNativeDependsOn>$(LinkNativeDependsOn);PrepareDotNetJsApiForLinking</LinkNativeDependsOn>
     <NativeBinary>$(NativeOutputPath)dotnet.native.js</NativeBinary>
     <NativeDebugInfoFile>$(NativeOutputPath)dotnet.native.debug.wasm</NativeDebugInfoFile>
@@ -88,6 +90,8 @@
     <EmccExportedRuntimeMethod Include="runtimeKeepalivePush" />
     <EmccExportedRuntimeMethod Include="runtimeKeepalivePop" />
     <EmccExportedRuntimeMethod Include="abort" />
+    <!-- The JS host hands the ICU data file to the native side. -->
+    <EmccExportedFunction Include="_wasm_load_icu_data" Condition="'$(InvariantGlobalization)' != 'true'" />
     <!-- The JS host assigns its implementation of the assembly probe, which only the CoreCLR host calls. -->
     <EmccExportedLibraryFunction Include="BrowserHost_ExternalAssemblyProbe" />
 
@@ -159,6 +163,27 @@
     </ItemGroup>
     <WriteLinesToFile File="$(ExportsFile)" Lines="@(_ExportsToAddToExportsFile)" Overwrite="false" Condition="'@(_ExportsToAddToExportsFile->Count())' != '0'" />
   </Target>
+  <!-- The ICU data is not linked into the module: the loader picks a data file of the runtime pack by the language
+       of the browser and hands it to the native side. The properties are those of the WebAssembly SDK. -->
+  <Target Name="_ComputeDotNetJsIcu" BeforeTargets="CopyDotnetJsAfterLinking" Condition="'$(InvariantGlobalization)' != 'true'">
+    <PropertyGroup>
+      <_DotNetJsIcuCustomFile Condition="'$(BlazorWebAssemblyLoadAllGlobalizationData)' != 'true' and '$(BlazorIcuDataFileName)' != '' and Exists('$(BlazorIcuDataFileName)')">$(BlazorIcuDataFileName)</_DotNetJsIcuCustomFile>
+      <_DotNetJsIcuCustomFile Condition="'$(_DotNetJsIcuCustomFile)' == '' and '$(BlazorWebAssemblyLoadAllGlobalizationData)' != 'true' and '$(BlazorIcuDataFileName)' != ''">$(IlcFrameworkNativePath)$(BlazorIcuDataFileName)</_DotNetJsIcuCustomFile>
+      <_DotNetJsGlobalizationMode>sharded</_DotNetJsGlobalizationMode>
+      <_DotNetJsGlobalizationMode Condition="'$(BlazorWebAssemblyLoadAllGlobalizationData)' == 'true'">all</_DotNetJsGlobalizationMode>
+      <_DotNetJsGlobalizationMode Condition="'$(_DotNetJsIcuCustomFile)' != ''">custom</_DotNetJsGlobalizationMode>
+    </PropertyGroup>
+    <Error Condition="'$(BlazorIcuDataFileName)' != '' and !$([System.IO.Path]::GetFileName('$(BlazorIcuDataFileName)').StartsWith('icudt'))"
+           Text="File name in %24(BlazorIcuDataFileName) has to start with 'icudt'." />
+    <Error Condition="'$(_DotNetJsIcuCustomFile)' != '' and !Exists('$(_DotNetJsIcuCustomFile)')"
+           Text="Could not find %24(BlazorIcuDataFileName)=$(BlazorIcuDataFileName), or when used as a path relative to the runtime pack (='$(IlcFrameworkNativePath)')." />
+    <ItemGroup>
+      <_DotNetJsIcuFile Include="$(_DotNetJsIcuCustomFile)" Condition="'$(_DotNetJsGlobalizationMode)' == 'custom'" />
+      <_DotNetJsIcuFile Include="$(IlcFrameworkNativePath)icudt.dat" Condition="'$(_DotNetJsGlobalizationMode)' == 'all'" />
+      <_DotNetJsIcuFile Include="$(IlcFrameworkNativePath)icudt_EFIGS.dat;$(IlcFrameworkNativePath)icudt_CJK.dat;$(IlcFrameworkNativePath)icudt_no_CJK.dat" Condition="'$(_DotNetJsGlobalizationMode)' == 'sharded'" />
+    </ItemGroup>
+  </Target>
+
   <UsingTask TaskName="WriteDotNetJsLoader" AssemblyFile="$(IlcBuildTasksPath)" />
   <Target Name="CopyDotnetJsAfterLinking" AfterTargets="LinkNativeLlvm">
     <PropertyGroup>
@@ -167,10 +192,13 @@
       <_DotNetJsDiagnosticModule Condition="'$(DotNetJsEmitDiagnosticModule)' == 'true'">"jsModuleDiagnostics":[{"name":"dotnet.diagnostics.js"}],</_DotNetJsDiagnosticModule>
       <!-- Without it, the loader asks the JS engine for the user's culture (Intl.DateTimeFormat), which is slow on
            its first call: about 40 ms on a new Cloudflare Workers isolate, and the runtime ignores the culture. -->
-      <_DotNetJsGlobalizationMode Condition="'$(InvariantGlobalization)' == 'true'">"globalizationMode":"invariant",</_DotNetJsGlobalizationMode>
-      <_DotNetJsBootConfig>{"mainAssemblyName":"$(TargetName)",$(_DotNetJsGlobalizationMode)"resources":{"jsModuleNative":[{"name":"dotnet.native.js"}],"jsModuleRuntime":[{"name":"dotnet.runtime.js"}],$(_DotNetJsDiagnosticModule)"wasmNative":[{"name":"dotnet.native.wasm"}]}}</_DotNetJsBootConfig>
+      <_DotNetJsGlobalizationConfig>"globalizationMode":"invariant",</_DotNetJsGlobalizationConfig>
+      <_DotNetJsGlobalizationConfig Condition="'$(InvariantGlobalization)' != 'true'">"globalizationMode":"$(_DotNetJsGlobalizationMode)",</_DotNetJsGlobalizationConfig>
+      <_DotNetJsIcuResources Condition="'$(InvariantGlobalization)' != 'true'">"icu":[@(_DotNetJsIcuFile->'{"name":"%(Filename)%(Extension)","virtualPath":"%(Filename)%(Extension)"}', ',')],</_DotNetJsIcuResources>
+      <_DotNetJsBootConfig>{"mainAssemblyName":"$(TargetName)",$(_DotNetJsGlobalizationConfig)"resources":{"jsModuleNative":[{"name":"dotnet.native.js"}],"jsModuleRuntime":[{"name":"dotnet.runtime.js"}],$(_DotNetJsDiagnosticModule)$(_DotNetJsIcuResources)"wasmNative":[{"name":"dotnet.native.wasm"}]}}</_DotNetJsBootConfig>
     </PropertyGroup>
     <ItemGroup>
+      <_FilesToCopyToNative Include="@(_DotNetJsIcuFile)" />
       <_FilesToCopyToNative Include="$(_DotNetJsDir)dotnet.runtime.js" />
       <_FilesToCopyToNative Include="$(_DotNetJsDir)dotnet.diagnostics.js" />
       <_FilesToCopyToNative Include="$(_DotNetJsDir)dotnet.d.ts" />
@@ -205,17 +233,9 @@
         <RelativePath>wwwroot/$([MSBuild]::ValueOrDefault('$(WasmRuntimeAssetsLocation)', '_framework'))/dotnet.native.debug.wasm</RelativePath>
         <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
       </ResolvedFileToPublish>
-    </ItemGroup>
-  </Target>
-
-  <!-- The ICU data is linked into the application, so the WebAssembly SDK must not serve the data files of
-       its runtime pack. These are not published, which fails the compression of the static web assets. -->
-  <Target Name="_RemoveIcuDataFromWasmSdk"
-          Condition="'$(UsingMicrosoftNETSdkWebAssembly)' == 'true'"
-          BeforeTargets="_ComputeWasmBuildCandidates">
-    <ItemGroup>
-      <_IcuDataFile Include="@(ReferenceCopyLocalPaths)" Condition="'%(Extension)' == '.dat' and $([System.String]::new('%(Filename)').StartsWith('icudt'))" />
-      <ReferenceCopyLocalPaths Remove="@(_IcuDataFile)" />
+      <!-- The SDK takes the ICU data files to serve from the files to publish, and fails without the ones it has seen. -->
+      <ResolvedFileToPublish Remove="@(_DotNetJsIcuFile)" />
+      <ResolvedFileToPublish Include="@(_DotNetJsIcuFile)" RelativePath="%(Filename)%(Extension)" AssetType="native" CopyToPublishDirectory="PreserveNewest" />
     </ItemGroup>
   </Target>
 

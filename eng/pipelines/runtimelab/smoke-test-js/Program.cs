@@ -2,6 +2,7 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System;
+using System.Globalization;
 using System.Runtime.InteropServices.JavaScript;
 using System.Runtime.Versioning;
 using System.Threading.Tasks;
@@ -36,6 +37,18 @@ internal static partial class Program
         {
             return 15;
         }
+
+        // The data is loaded from a file, not linked in. "fr-FR" is in all of the files, "ja-JP" only in the full one.
+        if (new CultureInfo("fr-FR").NumberFormat.NumberDecimalSeparator != ",")
+        {
+            return 16;
+        }
+#if FULL_ICU
+        if (new CultureInfo("ja-JP").DateTimeFormat.GetMonthName(1) != "1月")
+        {
+            return 17;
+        }
+#endif
 
         return Pass;
     }

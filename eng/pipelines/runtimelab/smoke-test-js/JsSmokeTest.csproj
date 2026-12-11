@@ -10,7 +10,8 @@
     <SelfContained>true</SelfContained>
     <MSBuildEnableWorkloadResolver>false</MSBuildEnableWorkloadResolver>
     <UseAppHost>false</UseAppHost>
-    <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- The ICU data file of the browser language is loaded by the JS runtime. -->
+    <DefineConstants Condition="'$(BlazorWebAssemblyLoadAllGlobalizationData)' == 'true'">$(DefineConstants);FULL_ICU</DefineConstants>
 
     <!-- The application is started from JS, through the JS runtime ("dotnet.js"). -->
     <DotNetJsApi>true</DotNetJsApi>
