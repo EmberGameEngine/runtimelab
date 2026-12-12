@@ -167,6 +167,9 @@
        of the browser and hands it to the native side. The properties are those of the WebAssembly SDK. -->
   <Target Name="_ComputeDotNetJsIcu" BeforeTargets="CopyDotnetJsAfterLinking" Condition="'$(InvariantGlobalization)' != 'true'">
     <PropertyGroup>
+      <!-- The properties of the library tests and of the other WASM runtimes. -->
+      <BlazorWebAssemblyLoadAllGlobalizationData Condition="'$(BlazorWebAssemblyLoadAllGlobalizationData)' == '' and '$(WasmIncludeFullIcuData)' == 'true'">true</BlazorWebAssemblyLoadAllGlobalizationData>
+      <BlazorIcuDataFileName Condition="'$(BlazorIcuDataFileName)' == '' and '$(WasmIcuDataFileName)' != ''">$(WasmIcuDataFileName)</BlazorIcuDataFileName>
       <_DotNetJsIcuCustomFile Condition="'$(BlazorWebAssemblyLoadAllGlobalizationData)' != 'true' and '$(BlazorIcuDataFileName)' != '' and Exists('$(BlazorIcuDataFileName)')">$(BlazorIcuDataFileName)</_DotNetJsIcuCustomFile>
       <_DotNetJsIcuCustomFile Condition="'$(_DotNetJsIcuCustomFile)' == '' and '$(BlazorWebAssemblyLoadAllGlobalizationData)' != 'true' and '$(BlazorIcuDataFileName)' != ''">$(IlcFrameworkNativePath)$(BlazorIcuDataFileName)</_DotNetJsIcuCustomFile>
       <_DotNetJsGlobalizationMode>sharded</_DotNetJsGlobalizationMode>
