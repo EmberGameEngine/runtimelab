@@ -4413,6 +4413,20 @@ extern initial_memory_details memory_details;
 // min size to decommit to make the OS call worthwhile
 #define MIN_DECOMMIT_SIZE  (100*OS_PAGE_SIZE)
 
+#if defined(HOST_WASM) || defined(__wasm__)
+// NAOT-LLVM: whether the GC segment layout of "GCWasmSegmentLayout=1" is used; see INITIAL_ALLOC.
+inline bool wasm_gc_large_soh_layout()
+{
+    static int s_large = -1;
+    if (s_large < 0)
+    {
+        int64_t value = 0;
+        s_large = (GCToEEInterface::GetIntConfigValue ("GCWasmSegmentLayout", nullptr, &value) && (value == 1)) ? 1 : 0;
+    }
+    return (s_large == 1);
+}
+#endif // defined(HOST_WASM) || defined(__wasm__)
+
 #ifdef SERVER_GC
 
 #ifdef HOST_64BIT
@@ -4439,8 +4453,14 @@ extern initial_memory_details memory_details;
 // NAOT-LLVM: on WASM, reserving a segment allocates its memory, and linear memory never shrinks, so
 // the three initial segments (SOH, LOH and POH) are what every application costs at startup. 4 MiB
 // segments start at about 15 MiB instead of about 51 MiB. GCSegmentSize still overrides them.
-#define INITIAL_ALLOC ((size_t)(1024*1024*4))
-#define LHEAP_ALLOC   ((size_t)(1024*1024*4))
+//
+// With "GCWasmSegmentLayout=1" (WasmGCSegmentLayout=large, the default for Cloudflare Workers), the SOH
+// segment is 8 MiB and the UOH segments are 2 MiB, the same 12 MiB in all. A 4 MiB SOH segment is small
+// for gen0 next to the older generations: GCs run out of space in it, collect gen1 and promote objects
+// that die soon after, so many GCs are gen2. The larger one has fewer, shorter GCs in request handlers,
+// but a larger peak in applications whose old generations fragment.
+#define INITIAL_ALLOC ((size_t)(wasm_gc_large_soh_layout() ? (1024*1024*8) : (1024*1024*4)))
+#define LHEAP_ALLOC   ((size_t)(wasm_gc_large_soh_layout() ? (1024*1024*2) : (1024*1024*4)))
 
 #else
 
@@ -4466,8 +4486,22 @@ extern initial_memory_details memory_details;
 // more gen0 GCs than on other targets. On WASM the gen0 budget defaults to this size instead, used like
 // a configured GCgen0size, which still overrides it. It is a quarter of the initial SOH segment.
 #if defined(HOST_WASM) || defined(__wasm__)
-#define GEN0_MIN_BUDGET_DEFAULT ((size_t)(1024*1024))
+#define GEN0_MIN_BUDGET_DEFAULT ((size_t)(wasm_gc_large_soh_layout() ? (2*1024*1024) : (1024*1024)))
+
+// NAOT-LLVM: with segments, a GC that finds less than two minimum gen0 budgets free at the end of the ephemeral
+// segment collects gen1 too, and the heap expands when the ephemeral generations and two minimum budgets don't
+// fit after it. With the 8 MiB SOH segment of "GCWasmSegmentLayout=1", that is half of the segment; one minimum
+// budget is enough there. The 4 MiB layout keeps two: one costs more GC time with it.
+#define EPHEMERAL_SPACE_MIN_BUDGETS ((size_t)(wasm_gc_large_soh_layout() ? 1 : 2))
+
+// NAOT-LLVM: the UOH segments of "GCWasmSegmentLayout=1" are smaller than the 4 MiB minimum of a configured segment
+// size.
+#define WASM_UOH_SEGMENT_SIZE_VALID(size) (wasm_gc_large_soh_layout() && ((size) == LHEAP_ALLOC))
 #endif // defined(HOST_WASM) || defined(__wasm__)
+
+#ifndef EPHEMERAL_SPACE_MIN_BUDGETS
+#define EPHEMERAL_SPACE_MIN_BUDGETS 2
+#endif // EPHEMERAL_SPACE_MIN_BUDGETS
 
 #ifdef USE_REGIONS
 extern GCSpinLock write_barrier_spin_lock;

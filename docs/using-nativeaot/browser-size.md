@@ -128,7 +128,7 @@ The first three rows and the last two were measured in separate sessions, so com
 <WasmCloudflareWorkers>true</WasmCloudflareWorkers>
 ```
 
-Targets Cloudflare Workers. It turns on invariant globalization, invariant time zones and the feature switches above by default, so an app gets the savings without setting each property. An explicit value in the project file still wins. A Worker compiles its module when it loads, so a smaller module also starts faster.
+Targets Cloudflare Workers. It turns on invariant globalization, invariant time zones and the feature switches above by default, so an app gets the savings without setting each property. An explicit value in the project file still wins. A Worker compiles its module when it loads, so a smaller module also starts faster. It also sets `WasmGCSegmentLayout` to `large`.
 
 Start the runtime in the global scope of the Worker's module (a top-level `await startDotnetOnWorkers(...)`, see `dotnet.workers.js`) rather than in its first request. Cloudflare starts new isolates as the load grows, and each one starts the runtime. In the global scope, that work counts towards the Worker's startup time instead of the CPU time of the first request in the isolate. Call the request handler once there too, so that its code is compiled before the first request. Code that runs in the global scope cannot do I/O or wait on timers, and cannot get cryptographically secure random values.
 
@@ -139,6 +139,18 @@ Start the runtime in the global scope of the Worker's module (a top-level `await
 | global scope, each route called once there | 61 to 120 ms | 1.6% | 14 ms |
 
 Issue #241 has the measurements.
+
+### GC segment layout
+
+```xml
+<WasmGCSegmentLayout>large</WasmGCSegmentLayout>
+```
+
+The GC of a WebAssembly app keeps small objects in one 4 MiB segment and large and pinned objects in two more 4 MiB segments (`small`, the default). With `large`, the small object segment is 8 MiB, the large and pinned object segments are 2 MiB each, and the gen0 budget is 2 MiB instead of 1 MiB. The segments take the same 12 MiB.
+
+More room for gen0 means fewer GCs, and fewer short-lived objects are promoted to gen1 and gen2. In a Worker that serves 10,000 requests in workerd, it lowers the GCs from 658/229/25 (gen0/gen1/gen2) to 382/70/19, the total GC pause from about 480 ms to about 425 ms, and the peak linear memory from 19.1 MiB to 17.1 MiB. Each GC is longer, though: the longest pause went from about 7 ms to about 10 ms.
+
+It does not suit every app. Apps that allocate many mid-sized objects that live a while can need more memory with it (in one such test, the peak grew from 120 MiB to 170 MiB), and apps with a large gen2 can spend longer in the GC. Measure before turning it on outside Workers. Set it to `small` to turn it off on Workers.
 
 ## Reflection-based JSON
 
