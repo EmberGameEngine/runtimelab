@@ -9,7 +9,10 @@ import * as runtimeModule from "./dotnet.runtime.js";
 import wasmModule from "./dotnet.native.wasm";
 import { startDotnetOnWorkers, runWithRuntimeJobs } from "./dotnet.workers.js";
 
-const program = (await startDotnetOnWorkers({ dotnet, nativeModule, runtimeModule, wasmModule, mainAssemblyName: "WorkersSmokeTest" })).WorkersSmokeTest.Program;
+const exports = await startDotnetOnWorkers({ dotnet, nativeModule, runtimeModule, wasmModule, mainAssemblyName: "WorkersSmokeTest" });
+// A second start in the same isolate returns the exports of the first (a Durable Object that is created again runs there).
+if ((await startDotnetOnWorkers({ dotnet, nativeModule, runtimeModule, wasmModule, mainAssemblyName: "WorkersSmokeTest" })) !== exports) throw new Error("The runtime was started twice");
+const program = exports.WorkersSmokeTest.Program;
 await program.HandleAsync("http://localhost/");
 
 export default {
