@@ -29,7 +29,7 @@ The native test script builds the P/Invoke and shared library dependencies, then
 | `IlcLlvmMethodLevelVirtualUnwindModel` | Native targets default to `precise`, including builds with stack traces disabled. The legacy value `native` selects sparse frames and conservative scanning. This setting is independent of the exception transport. |
 | `IlcMaxLlvmModuleCount` | Limits compilation units. ILC partitions method and data bitcode separately. Ordered sections and image-relative references stay together. |
 | `NativeDebugSymbols` | Enables CodeView on Windows or DWARF on Unix. The platform linker produces the final debug artifacts. |
-| `IlcDehydrate` | Set to `true` for compressed initialization data on x64 or Arm64 targets with relative pointers. Mach-O x64 requires absolute pointers for cross-module references. |
+| `IlcDehydrate` | Compresses initialization data with the same default as regular NativeAOT: on by default, but on Windows only when set to `true` or with `OptimizationPreference=Size`. Set to `false` to turn it off. Applies to x64 and Arm64 targets with relative pointers. Mach-O x64 requires absolute pointers for cross-module references, so it is never dehydrated. |
 | `NativeLib` | Use `Shared` for a library with unmanaged exports or `Static` for an archive of the generated objects and library bootstrapper. |
 
 For static linking, retain the archive's module registration data with `/WHOLEARCHIVE` on Windows or `--whole-archive` with an ELF linker. Link the matching runtime, exception, GC and platform libraries from the SDK. The archive alone does not include them.

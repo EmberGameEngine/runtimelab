@@ -15,7 +15,6 @@
   <PropertyGroup Condition="'$(RuntimeIdentifier)' == 'win-x64'">
     <PublishAot>true</PublishAot>
     <NativeCodeGen>llvm</NativeCodeGen>
-    <IlcDehydrate>true</IlcDehydrate>
   </PropertyGroup>
 
   <ItemGroup>

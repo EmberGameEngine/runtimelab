@@ -363,10 +363,9 @@ The .NET Foundation licenses this file to you under the MIT license.
       <IlcArg Condition="'$(_targetOS)' != ''" Include="--targetos:$(_targetOS)" />
       <IlcArg Condition="$(_targetArchitectureWithAbi) != ''" Include="--targetarch:$(_targetArchitectureWithAbi)" />
       <IlcArg Condition="$(IlcMultiModule) == 'true'" Include="--multifile" />
-      <!-- NAOT-LLVM: the hydration stream needs relative pointers, which Mach-O x64 cannot encode across modules. -->
-      <IlcArg Condition="'$(_IlcNativeLlvm)' == 'true' and '$(IlcMultiModule)' != 'true' and '$(IlcDehydrate)' == 'true' and
-                         ('$(_targetArchitecture)' == 'arm64' or ('$(_targetArchitecture)' == 'x64' and '$(_IsApplePlatform)' != 'true'))" Include="--dehydrate" />
-      <IlcArg Condition="$(IlcMultiModule) != 'true' and '$(IlcDehydrate)' != 'false' and ($(_targetOS) != 'win' or '$(OptimizationPreference)' == 'Size' or '$(IlcDehydrate)' == 'true') and '$(NativeCodeGen)' != 'llvm'" Include="--dehydrate" />
+      <!-- NAOT-LLVM: the hydration stream needs relative pointers, which WASM does not have and Mach-O x64 cannot encode across modules. -->
+      <IlcArg Condition="$(IlcMultiModule) != 'true' and '$(IlcDehydrate)' != 'false' and ($(_targetOS) != 'win' or '$(OptimizationPreference)' == 'Size' or '$(IlcDehydrate)' == 'true') and
+                         ('$(NativeCodeGen)' != 'llvm' or '$(_targetArchitecture)' == 'arm64' or ('$(_targetArchitecture)' == 'x64' and '$(_IsApplePlatform)' != 'true'))" Include="--dehydrate" />
       <IlcArg Condition="$(Optimize) == 'true'" Include="-O" />
       <IlcArg Condition="$(NativeDebugSymbols) == 'true'" Include="-g" />
       <IlcArg Condition="$(IlcDwarfVersion) == '5'" Include="--gdwarf-5" />
