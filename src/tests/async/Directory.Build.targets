@@ -1,7 +1,13 @@
 <Project>
   <PropertyGroup>
     <!-- disable building for configurations that do not yet support runtime async. -->
-    <DisableProjectBuild Condition="'$(RuntimeFlavor)' == 'mono' or '$(TargetArchitecture)' == 'wasm'">true</DisableProjectBuild>
+    <DisableProjectBuild Condition="'$(RuntimeFlavor)' == 'mono' or ('$(TargetArchitecture)' == 'wasm' and '$(TestBuildMode)' != 'nativeaot')">true</DisableProjectBuild>
+  </PropertyGroup>
+  <!-- NAOT-LLVM: NativeAOT supports runtime async on WebAssembly. Most tests block on their tasks (Task.Wait,
+       GetAwaiter().GetResult()) while the continuations run on the thread pool, which needs threads. On the
+       single-threaded runtime, only build the tests that do not block. -->
+  <PropertyGroup Condition="'$(TargetArchitecture)' == 'wasm' and '$(WasmEnableThreads)' != 'true'">
+    <DisableProjectBuild Condition="'$(MSBuildProjectName)' != 'cancellation' and '$(MSBuildProjectName)' != '135922'">true</DisableProjectBuild>
   </PropertyGroup>
   <Import Project="$([MSBuild]::GetPathOfFileAbove(Directory.Build.targets, $(MSBuildThisFileDirectory)..))" />
 </Project>
