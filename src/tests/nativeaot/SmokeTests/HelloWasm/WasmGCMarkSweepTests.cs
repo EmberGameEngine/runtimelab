@@ -31,8 +31,21 @@ internal static unsafe class WasmGCMarkSweepTests
             return -1;
         }
 
+#if FRAME
+        // Started with GCLatencyMode=2 and heap verification at every collection.
+        Check(GCSettings.LatencyMode == GCLatencyMode.LowLatency, "The startup latency mode was not applied.");
+        Run(nameof(TestLatencyModes), TestLatencyModes);
+        Run(nameof(TestFrameSoak), TestFrameSoak);
+        Run(nameof(TestFinalizers), TestFinalizers);
+        Run(nameof(TestResurrection), TestResurrection);
+        Run(nameof(TestPinnedHandles), TestPinnedHandles);
+        Run(nameof(TestStaleConservativeRoots), TestStaleConservativeRoots);
+        return 100;
+#else
         Run(nameof(TestCollectModes), TestCollectModes);
         Run(nameof(TestLatencyModes), TestLatencyModes);
+        if (Exact)
+            Run(nameof(TestFrameSoak), TestFrameSoak);
         if (Exact)
             Run(nameof(TestGenerations), TestGenerations);
         Run(nameof(TestFinalizers), TestFinalizers);
@@ -48,6 +61,7 @@ internal static unsafe class WasmGCMarkSweepTests
         Run(nameof(TestApiContract), TestApiContract);
         Run(nameof(TestFragmentationSoak), TestFragmentationSoak);
         return 100;
+#endif
     }
 
     private static void Run(string name, Action test)
@@ -176,6 +190,134 @@ internal static unsafe class WasmGCMarkSweepTests
         Array.Copy(source, 0, scene, scene.Length - source.Length, source.Length);
         strong.Target = new Node { Value = frame, Next = new Node { Value = 37 } };
         weak.Target = scene[^1];
+    }
+
+    private sealed class FrameActor
+    {
+        public FrameActor? Link;
+        public Node? Child;
+        public byte[]? Payload;
+        public int Id;
+        public int Frame;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static FrameActor NewActor(int id, int frame, FrameActor? link, int payload) => new FrameActor
+    {
+        Id = id,
+        Frame = frame,
+        Link = link,
+        Child = new Node { Value = id, Next = new Node { Value = frame } },
+        Payload = payload > 0 ? new byte[payload] : null,
+    };
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void AddFrameGarbage(Random random)
+    {
+        for (int i = 0; i < 16; i++)
+            GC.KeepAlive(new Node { Payload = new byte[random.Next(512, 4096)] });
+        GC.KeepAlive(new Finalizable());
+    }
+
+    private static void CheckFrameScene(FrameActor[] actors, int[] expected, FrameActor?[] mirror, GCHandle[] weak, int[] weakIds)
+    {
+        for (int i = 0; i < actors.Length; i++)
+        {
+            FrameActor actor = actors[i];
+            Check(actor.Id == i && actor.Frame == expected[i] && actor.Child?.Value == i &&
+                  actor.Child.Next?.Value == actor.Frame && (actor.Payload == null || actor.Payload.Length >= 16),
+                  $"A frame collection corrupted actor {i}.");
+            FrameActor? link = actor.Link;
+            Check(link == null || (link.Child?.Value == link.Id && link.Child.Next?.Value == link.Frame),
+                  $"A frame collection lost an old-to-old edge of actor {i}.");
+            FrameActor? copy = mirror[i];
+            Check(copy == null || (copy.Id == i && copy.Child?.Value == i && copy.Child.Next?.Value == copy.Frame),
+                  $"A frame collection lost a bulk-copied reference at {i}.");
+        }
+        for (int i = 0; i < weak.Length; i++)
+        {
+            object? target = weak[i].Target;
+            Check(target == null || (target is FrameActor actor && actor.Id == weakIds[i] && actor.Child?.Value == actor.Id),
+                  "A weak handle points to a reclaimed or reused object.");
+        }
+    }
+
+    private static void TestFrameSoak()
+    {
+        GCLatencyMode saved = GCSettings.LatencyMode;
+        GCSettings.LatencyMode = GCLatencyMode.LowLatency;
+        var weak = new GCHandle[64];
+        try
+        {
+            // A game-like scene: random replacements create young-to-old and
+            // old-to-old edges, a bulk copy exercises the bulk barrier, and weak
+            // handles are retargeted while a sliced collection is in progress.
+            const int Actors = 4096;
+            var random = new Random(1234);
+            var actors = new FrameActor[Actors];
+            var expected = new int[Actors];
+            var mirror = new FrameActor?[Actors];
+            var weakIds = new int[weak.Length];
+            for (int i = 0; i < Actors; i++)
+                actors[i] = NewActor(i, 0, null, 0);
+            for (int i = 0; i < Actors; i++)
+                actors[i].Link = actors[(i * 7 + 1) % Actors];
+            for (int i = 0; i < weak.Length; i++)
+            {
+                weakIds[i] = i;
+                weak[i] = GCHandle.Alloc(actors[i], GCHandleType.Weak);
+            }
+            GC.Collect();
+            GC.Collect();
+
+            int finalized = s_finalized;
+            var states = new int[3];
+            for (int frame = 1; frame <= 1500; frame++)
+            {
+                for (int j = 0; j < 48; j++)
+                {
+                    int i = random.Next(Actors);
+                    actors[i] = NewActor(i, frame, actors[random.Next(Actors)], (j & 7) == 0 ? random.Next(16, 4096) : 0);
+                    expected[i] = frame;
+                    actors[random.Next(Actors)].Link = actors[random.Next(Actors)];
+                    // A new child reachable only through a possibly young,
+                    // already marked actor.
+                    FrameActor parent = actors[random.Next(Actors)];
+                    parent.Child = new Node { Value = parent.Id, Next = new Node { Value = parent.Frame } };
+                }
+                int start = random.Next(Actors - 256);
+                Array.Copy(actors, start, mirror, start, 256);
+                int w = frame % weak.Length;
+                weakIds[w] = random.Next(Actors);
+                weak[w].Target = actors[weakIds[w]];
+                AddFrameGarbage(random);
+                // Interrupt sliced work with explicit and large allocations.
+                if (frame % 257 == 0)
+                    GC.Collect(0);
+                if (frame % 389 == 0)
+                    GC.KeepAlive(new byte[256 * 1024]);
+                states[WasmGCFrame((frame % 3) switch { 0 => 1, 1 => 50, _ => 500 })]++;
+                if (frame % 64 == 0)
+                    CheckFrameScene(actors, expected, mirror, weak, weakIds);
+            }
+            for (int i = 0; i < 100_000 && WasmGCFrame(1000) == 1; i++)
+                ;
+            CheckFrameScene(actors, expected, mirror, weak, weakIds);
+            Check(states[1] > 0 && states[2] > 0, $"Frames: {states[0]} idle, {states[1]} pending, {states[2]} complete.");
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            CheckFrameScene(actors, expected, mirror, weak, weakIds);
+            Check(s_finalized > finalized, "Frame collections finalized nothing.");
+        }
+        finally
+        {
+            foreach (GCHandle handle in weak)
+            {
+                if (handle.IsAllocated)
+                    handle.Free();
+            }
+            GCSettings.LatencyMode = saved;
+        }
     }
 
     private static void TestFrameBudget()
