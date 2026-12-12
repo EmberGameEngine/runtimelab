@@ -182,8 +182,22 @@
       <_DotNetJsIcuFile Include="$(IlcFrameworkNativePath)icudt.dat" Condition="'$(_DotNetJsGlobalizationMode)' == 'all'" />
       <_DotNetJsIcuFile Include="$(IlcFrameworkNativePath)icudt_EFIGS.dat;$(IlcFrameworkNativePath)icudt_CJK.dat;$(IlcFrameworkNativePath)icudt_no_CJK.dat" Condition="'$(_DotNetJsGlobalizationMode)' == 'sharded'" />
     </ItemGroup>
+    <ItemGroup>
+      <_DotNetJsIcuFile Update="@(_DotNetJsIcuFile)" OriginalName="%(Filename)%(Extension)" />
+    </ItemGroup>
+    <!-- The data files are served as WebAssembly modules, for networks that only allow those binary downloads.
+         The loader unwraps them. Set %24(DotNetJsIcuWrapInWasm) to false to serve the bare ".dat" files.
+         The WebAssembly SDK always serves the bare files: it names the data files of the runtime pack itself. -->
+    <WrapIcuDataInWasm Files="@(_DotNetJsIcuFile)" OutputDirectory="$(IntermediateOutputPath)icu/" Condition="'$(DotNetJsIcuWrapInWasm)' != 'false' and '$(UsingMicrosoftNETSdkWebAssembly)' != 'true'">
+      <Output TaskParameter="WrappedFiles" ItemName="_DotNetJsIcuWrapped" />
+    </WrapIcuDataInWasm>
+    <ItemGroup Condition="'@(_DotNetJsIcuWrapped)' != ''">
+      <_DotNetJsIcuFile Remove="@(_DotNetJsIcuFile)" />
+      <_DotNetJsIcuFile Include="@(_DotNetJsIcuWrapped)" />
+    </ItemGroup>
   </Target>
 
+  <UsingTask TaskName="WrapIcuDataInWasm" AssemblyFile="$(IlcBuildTasksPath)" />
   <UsingTask TaskName="WriteDotNetJsLoader" AssemblyFile="$(IlcBuildTasksPath)" />
   <Target Name="CopyDotnetJsAfterLinking" AfterTargets="LinkNativeLlvm">
     <PropertyGroup>
@@ -194,7 +208,7 @@
            its first call: about 40 ms on a new Cloudflare Workers isolate, and the runtime ignores the culture. -->
       <_DotNetJsGlobalizationConfig>"globalizationMode":"invariant",</_DotNetJsGlobalizationConfig>
       <_DotNetJsGlobalizationConfig Condition="'$(InvariantGlobalization)' != 'true'">"globalizationMode":"$(_DotNetJsGlobalizationMode)",</_DotNetJsGlobalizationConfig>
-      <_DotNetJsIcuResources Condition="'$(InvariantGlobalization)' != 'true'">"icu":[@(_DotNetJsIcuFile->'{"name":"%(Filename)%(Extension)","virtualPath":"%(Filename)%(Extension)"}', ',')],</_DotNetJsIcuResources>
+      <_DotNetJsIcuResources Condition="'$(InvariantGlobalization)' != 'true'">"icu":[@(_DotNetJsIcuFile->'{"name":"%(Filename)%(Extension)","virtualPath":"%(OriginalName)"}', ',')],</_DotNetJsIcuResources>
       <_DotNetJsBootConfig>{"mainAssemblyName":"$(TargetName)",$(_DotNetJsGlobalizationConfig)"resources":{"jsModuleNative":[{"name":"dotnet.native.js"}],"jsModuleRuntime":[{"name":"dotnet.runtime.js"}],$(_DotNetJsDiagnosticModule)$(_DotNetJsIcuResources)"wasmNative":[{"name":"dotnet.native.wasm"}]}}</_DotNetJsBootConfig>
     </PropertyGroup>
     <ItemGroup>
