@@ -35,7 +35,8 @@ public sealed class BasicTestMethod : ITestInfo
     public BasicTestMethod(IMethodSymbol method,
                            string externAlias,
                            ImmutableArray<string> arguments = default,
-                           string? displayNameExpression = null)
+                           string? displayNameExpression = null,
+                           bool awaitTask = false)
     {
         var args = arguments.IsDefaultOrEmpty ? "" : string.Join(", ", arguments);
 
@@ -51,13 +52,15 @@ public sealed class BasicTestMethod : ITestInfo
 
         TestNameExpression = displayNameExpression ?? $"$\"{externAlias}::{ContainingType}.{Method}({string.Join(", ", argumentsForName)})\"";
 
+        // NAOT-LLVM: an asynchronous runner awaits a test that returns a task (see "RunnerAwaitsTasks").
+        string awaitPrefix = awaitTask && StandaloneRunnerAwait.ReturnsTask(method) ? "await " : "";
         if (method.IsStatic)
         {
-            _executionStatement = $"{externAlias}::{ContainingType}.{Method}({args});";
+            _executionStatement = $"{awaitPrefix}{externAlias}::{ContainingType}.{Method}({args});";
         }
         else
         {
-            _executionStatement = $"using ({externAlias}::{ContainingType} obj = new()) obj.{Method}({args});";
+            _executionStatement = $"using ({externAlias}::{ContainingType} obj = new()) {awaitPrefix}obj.{Method}({args});";
         }
     }
 

@@ -624,7 +624,9 @@ public sealed class XUnitWrapperGenerator : IIncrementalGenerator
         builder.AppendLine("class __GeneratedMainWrapper");
         using (builder.NewBracesScope())
         {
-            builder.AppendLine("public static int Main()");
+            // NAOT-LLVM: asynchronous, so that tests which return a task are awaited instead of blocked on.
+            builder.AppendLine("#pragma warning disable CS1998 // No test may need to be awaited.");
+            builder.AppendLine("public static async System.Threading.Tasks.Task<int> Main()");
             using (builder.NewBracesScope())
             {
                 if (reportOutOfProcessStatus)
@@ -783,7 +785,9 @@ public sealed class XUnitWrapperGenerator : IIncrementalGenerator
             }
             else
             {
-                testInfos = ImmutableArray.Create((ITestInfo)new BasicTestMethod(method, aliasMap[method.ContainingAssembly.MetadataName]));
+                // NAOT-LLVM: the standalone runner awaits tests that return a task.
+                testInfos = ImmutableArray.Create((ITestInfo)new BasicTestMethod(method, aliasMap[method.ContainingAssembly.MetadataName],
+                    awaitTask: options.GlobalOptions.RunnerAwaitsTasks()));
             }
         }
         else if (theoryAttribute)
