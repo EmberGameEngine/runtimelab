@@ -48,6 +48,7 @@ The collector never moves objects. This has the following consequences:
 * Linear memory never shrinks; WebAssembly has no way to return it. The C allocator reuses freed memory for later blocks and for other native allocations.
 * After a collection the collector keeps empty blocks worth up to 1.125 times the allocation budget (3 to 5 MiB, or the live size when that is bigger) for the next allocations, and hands the rest back to the C allocator. When an object with its own allocation still finds no memory after that, a full collection hands back every empty block before the allocation is retried.
 * Fragmentation is bounded only by reuse: a hole can only take objects that fit into it. A block with a single live object stays allocated. Each object with its own allocation takes at least 32 KiB plus the C allocator's overhead.
+* A cache that replaces entries at random leaves live objects in most blocks, so its heap levels off at about twice the size of the workstation heap ([#266](https://github.com/GerardSmit/runtimelab/issues/266)).
 * The directory and the card table grow with the highest block address and don't shrink. The card table is at most 4 MiB.
 
 The fragmentation soak in [WasmGCMarkSweepTests](../../../tests/nativeaot/SmokeTests/HelloWasm/WasmGCMarkSweepTests.cs) keeps a changing set of mixed-size objects alive and checks that committed memory and linear memory stay within a multiple of the live data; it prints the peak and final numbers.
