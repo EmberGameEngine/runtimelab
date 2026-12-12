@@ -269,6 +269,9 @@ class WasmGCHeap final : public IGCHeapInternal
     size_t m_lastFullLive = 0;
     size_t m_genBytes[max_generation + 1] = {};
     size_t m_newOldBytes = 0;
+    // Capacity of previously old blocks opened for nursery allocations
+    // since the last collection. A young pass has to walk these blocks.
+    size_t m_reusedOldBytes = 0;
     uint64_t m_totalAllocated = 0;
     uint64_t m_collectedAt = 0;
     uint64_t m_budget = 2 * 1024 * 1024;
@@ -362,6 +365,7 @@ class WasmGCHeap final : public IGCHeapInternal
     Work TakeHole(size_t bytes, bool align8, bool bias, unsigned maxProbes = 8);
     bool ExpandContext(gc_alloc_context* ac, size_t needed);
     void StartContext(gc_alloc_context* ac, Work hole, size_t needed);
+    bool PreferFullCollection() const;
     void TraceInBlock(uint8_t* p, bool pin, Work& next, Block* block, bool wholeSmallBlock = false);
     void Trace(uint8_t* p, bool pin, Work& next, Block* hint);
     Work TraceSeries(uint8_t* p, size_t bytes);
@@ -466,7 +470,9 @@ public:
     {
         if (m_noGc)
             return set_pause_mode_no_gc;
-        m_latency = mode;
+        // Match workstation GC without background collections.
+        if (mode != pause_sustained_low_latency)
+            m_latency = mode;
         return set_pause_mode_success;
     }
     // Objects never move, so the mode only changes what is reported.
@@ -533,6 +539,7 @@ static bool UseWasmMarkSweep()
     if (!enabled)
         return false;
 
+    int64_t latency = GCConfig::GetLatencyMode(pause_batch);
     // Single-threaded Wasm has no server GC, so its setting is ignored like
     // on the workstation heap. The Blazor SDK sets it by default.
     return !GCConfig::GetGCProvModeStress() && !GCConfig::GetForceCompact() && !GCConfig::GetRetainVM() &&
@@ -546,7 +553,7 @@ static bool UseWasmMarkSweep()
            GCConfig::GetGCDGen0GrowthMaxFactor() == 0 && GCConfig::GetGCDTargetTCP() == 0 &&
            GCConfig::GetGCRegionSize() == 0 && GCConfig::GetGCRegionRange() == 0 &&
            GCConfig::GetLOHThreshold() == LARGE_OBJECT_SIZE && GCConfig::GetLOHCompactionMode() == 0 &&
-           GCConfig::GetLatencyMode() == -1 && GCConfig::GetLatencyLevel() == 1 &&
+           latency >= pause_batch && latency <= pause_low_latency && GCConfig::GetLatencyLevel() == 1 &&
            GCConfig::GetCompactRatio() == 0 && GCConfig::GetGCConserveMem() == 0 &&
            GCConfig::GetGCHighMemPercent() == 0 && GCConfig::GetGCTotalPhysicalMemory() == 0;
 }
