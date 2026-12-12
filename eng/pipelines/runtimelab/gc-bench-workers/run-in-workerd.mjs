@@ -7,7 +7,8 @@
 // and a "RESULT" line at the end, for run-gc-bench.ps1.
 // Usage: node run-in-workerd.mjs [requests] [path to workerd]; "WORKERD" can name workerd too. With "GCBENCH_URL" set,
 // it sends the requests to a Worker deployed there instead (load_ms is then 0). On Cloudflare the clock only advances
-// on I/O, so the handler times are 0 there; take the CPU time from "wrangler tail".
+// on I/O, so the handler times are 0 there; take the CPU time from "wrangler tail". "GCBENCH_PORT" changes the local
+// port (8788) so that runs can happen in parallel.
 
 import { spawn, spawnSync } from "node:child_process";
 import { connect } from "node:net";
@@ -16,7 +17,7 @@ import { fileURLToPath } from "node:url";
 const requests = Number(process.argv[2] ?? 10000);
 const workerd = process.argv[3] ?? process.env.WORKERD ?? "workerd";
 const root = fileURLToPath(new URL(".", import.meta.url));
-const port = 8788;
+const port = Number(process.env.GCBENCH_PORT ?? 8788);
 const remote = process.env.GCBENCH_URL;
 
 const listening = () => new Promise(resolve => {
@@ -32,7 +33,7 @@ if (!remote && await listening()) {
 const started = performance.now();
 // The npm wrapper (workerd.cmd) needs a shell, and it sometimes ends during a long run; prefer the binary itself.
 const shell = process.platform === "win32" && !workerd.toLowerCase().endsWith(".exe");
-const child = remote ? null : spawn(workerd, ["serve", "workerd.capnp"], { cwd: root, shell, stdio: ["ignore", "pipe", "pipe"] });
+const child = remote ? null : spawn(workerd, ["serve", "workerd.capnp", "--socket-addr", `http=127.0.0.1:${port}`], { cwd: root, shell, stdio: ["ignore", "pipe", "pipe"] });
 let log = "";
 child?.stdout.on("data", data => log += data);
 child?.stderr.on("data", data => log += data);
