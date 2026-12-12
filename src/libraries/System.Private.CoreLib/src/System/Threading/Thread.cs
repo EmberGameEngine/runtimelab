@@ -744,8 +744,10 @@ namespace System.Threading
         [ThreadStatic]
         public static bool WarnOnBlockingWaitOnJSInteropThread;
 
+#if !NATIVEAOT // NAOT-LLVM: NativeAOT implements it in Thread.NativeAot.Wasm.cs.
         [MethodImplAttribute(MethodImplOptions.InternalCall)]
         private static extern unsafe void WarnAboutBlockingWait(char* stack, int length);
+#endif
 
         public static unsafe void AssureBlockingPossible()
         {
