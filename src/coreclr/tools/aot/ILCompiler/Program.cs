@@ -481,6 +481,8 @@ namespace ILCompiler
                     metadataGenerationOptions |= UsageBasedMetadataGenerationOptions.CreateReflectableArtifacts;
                 if (Get(_command.RootDefaultAssemblies))
                     metadataGenerationOptions |= UsageBasedMetadataGenerationOptions.RootDefaultAssemblies;
+                if (Get(_command.DelegateTargetsWithoutInvoke)) // NAOT-LLVM
+                    metadataGenerationOptions |= UsageBasedMetadataGenerationOptions.DelegateTargetsWithoutInvoke;
             }
             else
             {

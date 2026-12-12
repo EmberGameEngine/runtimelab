@@ -135,6 +135,11 @@ namespace ILCompiler
 #endif
         }
 
+        // NAOT-LLVM: see ReflectedDelegateTargetNode.
+        internal HashSet<MethodDesc> DelegateTargetsWithoutInvoke { get; init; } = new HashSet<MethodDesc>();
+
+        public override bool IsDelegateTargetWithoutInvoke(MethodDesc method) => DelegateTargetsWithoutInvoke.Contains(method);
+
         public override IEnumerable<ModuleDesc> GetCompilationModulesWithMetadata()
         {
             return _modulesWithMetadata;

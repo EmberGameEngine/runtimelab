@@ -313,8 +313,12 @@ namespace Internal.Reflection.Execution
                 return null;
             }
 
+            // NAOT-LLVM: the compiler leaves the invoke stub out of the targets of delegates that are only visible
+            // through Delegate.Method ("--delegatetargetswithoutinvoke"); they cannot be invoked through reflection.
+            if ((methodInvokeMetadata.InvokeTableFlags & InvokeTableFlags.NeedsParameterInterpretation) != 0)
+                return null;
+
             IntPtr dynamicInvokeMethod;
-            Debug.Assert((methodInvokeMetadata.InvokeTableFlags & InvokeTableFlags.NeedsParameterInterpretation) == 0);
             dynamicInvokeMethod = GetDynamicMethodInvoke(
                 methodInvokeMetadata.MappingTableModule,
                 methodInvokeMetadata.DynamicInvokeCookie);

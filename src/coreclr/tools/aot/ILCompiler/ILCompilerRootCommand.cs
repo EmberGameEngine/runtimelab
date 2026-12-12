@@ -90,6 +90,9 @@ namespace ILCompiler
             new("--metadatalog") { Description = "Generate a metadata log file" };
         public Option<bool> CompleteTypesMetadata { get; } =
             new("--completetypemetadata") { Description = "Generate complete metadata for types" };
+        // NAOT-LLVM: see ReflectedDelegateTargetNode.
+        public Option<bool> DelegateTargetsWithoutInvoke { get; } =
+            new("--delegatetargetswithoutinvoke") { Description = "Make the targets of delegates of unknown type visible to Delegate.Method without making them invokable" };
         public Option<string> ReflectionData { get; } =
             new("--reflectiondata") { Description = "Reflection data to generate (one of: all, none)" };
         public Option<bool> ScanReflection { get; } =
@@ -231,6 +234,7 @@ namespace ILCompiler
             Options.Add(SourceLinkFileName);
             Options.Add(MetadataLogFileName);
             Options.Add(CompleteTypesMetadata);
+            Options.Add(DelegateTargetsWithoutInvoke); // NAOT-LLVM
             Options.Add(ReflectionData);
             Options.Add(ScanReflection);
             Options.Add(UseScanner);

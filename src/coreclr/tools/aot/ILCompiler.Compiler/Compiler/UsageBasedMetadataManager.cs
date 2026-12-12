@@ -599,6 +599,15 @@ namespace ILCompiler
                         "Target of delegate could be reflection-visible"));
                 }
 
+                // NAOT-LLVM: see ReflectedDelegateTargetNode.
+                if ((_generationOptions & UsageBasedMetadataGenerationOptions.DelegateTargetsWithoutInvoke) != 0)
+                {
+                    dependencies.Add(new DependencyNodeCore<NodeFactory>.CombinedDependencyListEntry(
+                            factory.ReflectedDelegateTarget(target.GetCanonMethodTarget(CanonicalFormKind.Specific)),
+                            factory.ReflectedDelegate(null),
+                            "Target of delegate could be reflection-visible"));
+                }
+                else
                 dependencies.Add(new DependencyNodeCore<NodeFactory>.CombinedDependencyListEntry(
                         reflectedMethod,
                         factory.ReflectedDelegate(null),
@@ -932,7 +941,10 @@ namespace ILCompiler
             return new AnalysisBasedMetadataManager(
                 _typeSystemContext, _blockingPolicy, _resourceBlockingPolicy, _metadataLogFile, _stackTraceEmissionPolicy, _dynamicInvokeThunkGenerationPolicy, FlowAnnotations,
                 _modulesWithMetadata, _typesWithForcedEEType, reflectableTypes.ToEnumerable(), reflectableMethods.ToEnumerable(),
-                reflectableFields.ToEnumerable(), _customAttributesWithMetadata, _parametersWithMetadata, _options);
+                reflectableFields.ToEnumerable(), _customAttributesWithMetadata, _parametersWithMetadata, _options)
+            {
+                DelegateTargetsWithoutInvoke = GetDelegateTargetsWithoutInvoke(), // NAOT-LLVM
+            };
         }
 
         private void AddDataflowDependency(ref DependencyList dependencies, NodeFactory factory, MethodIL methodIL, string reason)
@@ -1248,5 +1260,12 @@ namespace ILCompiler
         /// Fully root used assemblies that are not marked IsTrimmable in metadata.
         /// </summary>
         RootDefaultAssemblies = 8,
+
+        // NAOT-LLVM: see ReflectedDelegateTargetNode.
+        /// <summary>
+        /// The targets of delegates whose type is unknown where <c>Delegate.Method</c> is read are visible to
+        /// reflection without being invokable through it.
+        /// </summary>
+        DelegateTargetsWithoutInvoke = 16,
     }
 }

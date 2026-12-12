@@ -379,6 +379,12 @@ namespace ILCompiler.DependencyAnalysis
                 return new ReflectedMethodNode(method);
             });
 
+            // NAOT-LLVM
+            _reflectedDelegateTargets = new NodeCache<MethodDesc, ReflectedDelegateTargetNode>(method =>
+            {
+                return new ReflectedDelegateTargetNode(method);
+            });
+
             _reflectedFields = new NodeCache<FieldDesc, ReflectedFieldNode>(field =>
             {
                 return new ReflectedFieldNode(field);
@@ -1246,6 +1252,13 @@ namespace ILCompiler.DependencyAnalysis
                 return _unknownReflectedDelegate;
 
             return _reflectedDelegates.GetOrAdd(type);
+        }
+
+        // NAOT-LLVM
+        private NodeCache<MethodDesc, ReflectedDelegateTargetNode> _reflectedDelegateTargets;
+        public ReflectedDelegateTargetNode ReflectedDelegateTarget(MethodDesc method)
+        {
+            return _reflectedDelegateTargets.GetOrAdd(method);
         }
 
         private NodeCache<MethodDesc, ReflectedMethodNode> _reflectedMethods;

@@ -71,6 +71,9 @@ namespace ILCompiler
         private readonly SortedSet<TypeDesc> _typesWithConstructedEETypesGenerated = new SortedSet<TypeDesc>(TypeSystemComparer.Instance);
         private readonly SortedSet<MethodDesc> _methodsGenerated = new SortedSet<MethodDesc>(TypeSystemComparer.Instance);
         private readonly SortedSet<MethodDesc> _reflectableMethods = new SortedSet<MethodDesc>(TypeSystemComparer.Instance);
+        // NAOT-LLVM: the reflectable methods that only a ReflectedDelegateTargetNode made reflectable get no invoke stub.
+        private readonly HashSet<MethodDesc> _invokableReflectableMethods = new HashSet<MethodDesc>();
+        private readonly HashSet<MethodDesc> _delegateTargetsWithoutInvoke = new HashSet<MethodDesc>();
         private readonly SortedSet<UnboxingStubNode> _unboxingStubs = new SortedSet<UnboxingStubNode>(CompilerComparer.Instance);
         private readonly SortedSet<ISpecialUnboxThunkNode> _unboxingAndInstantiatingStubs = new SortedSet<ISpecialUnboxThunkNode>(CompilerComparer.Instance);
         private readonly SortedSet<GenericDictionaryNode> _genericDictionariesGenerated = new SortedSet<GenericDictionaryNode>(CompilerComparer.Instance);
@@ -321,6 +324,14 @@ namespace ILCompiler
             if (reflectedMethodNode != null)
             {
                 _reflectableMethods.Add(reflectedMethodNode.Method);
+                _invokableReflectableMethods.Add(reflectedMethodNode.Method); // NAOT-LLVM
+            }
+
+            // NAOT-LLVM: see ReflectedDelegateTargetNode.
+            if (obj is ReflectedDelegateTargetNode reflectedDelegateTargetNode)
+            {
+                _reflectableMethods.Add(reflectedDelegateTargetNode.Method);
+                _delegateTargetsWithoutInvoke.Add(reflectedDelegateTargetNode.Method);
             }
 
             if (obj is NonGCStaticsNode nonGcStaticSectionNode)
@@ -711,7 +722,68 @@ namespace ILCompiler
         public bool HasReflectionInvokeStubForInvokableMethod(MethodDesc method)
         {
             Debug.Assert(IsReflectionInvokable(method));
+
+            // NAOT-LLVM: see ReflectedDelegateTargetNode.
+            if (_delegateTargetsWithoutInvoke.Contains(method) && !_invokableReflectableMethods.Contains(method)
+                && !(AllMethodsCanBeReflectable && !IsReflectionBlocked(method)))
+                return false;
+
             return _dynamicInvokeThunkGenerationPolicy.HasStaticInvokeThunk(method);
+        }
+
+        // NAOT-LLVM: see ReflectedDelegateTargetNode. The methods that are only reflectable as such delegate targets.
+        protected HashSet<MethodDesc> GetDelegateTargetsWithoutInvoke()
+        {
+            var result = new HashSet<MethodDesc>();
+            if (AllMethodsCanBeReflectable)
+                return result;
+            foreach (MethodDesc method in _delegateTargetsWithoutInvoke)
+            {
+                if (!_invokableReflectableMethods.Contains(method))
+                    result.Add(method);
+            }
+            return result;
+        }
+
+        // NAOT-LLVM: whether a reflection root of the compilation (after the scanner) is such a delegate target.
+        public virtual bool IsDelegateTargetWithoutInvoke(MethodDesc method) => false;
+
+        // NAOT-LLVM: see ReflectedDelegateTargetNode. What a reflectable method needs (GetDependenciesDueToReflectability),
+        // without the dependencies of reflection invoke: the metadata, the entry point that the invoke map points
+        // to, and the templates the type loader needs to instantiate the method.
+        public void GetDependenciesDueToDelegateTargetReflectability(ref DependencyList dependencies, NodeFactory factory, MethodDesc method)
+        {
+            MetadataCategory category = GetMetadataCategory(method);
+
+            if ((category & MetadataCategory.Description) != 0)
+            {
+                GetMetadataDependenciesDueToReflectability(ref dependencies, factory, method);
+            }
+
+            if ((category & MetadataCategory.RuntimeMapping) != 0 && IsReflectionInvokable(method))
+            {
+                dependencies ??= new DependencyList();
+                dependencies.Add(factory.NecessaryTypeSymbol(method.OwningType), "Invoke map entry of a delegate target");
+
+                if (method.OwningType.IsValueType && !method.Signature.IsStatic)
+                    dependencies.Add(factory.MethodEntrypoint(method, unboxingStub: true), "Reflection unboxing stub");
+
+                if (!method.IsAbstract)
+                {
+                    if (method.IsSharedByGenericInstantiations)
+                        dependencies.Add(factory.ShadowNonConcreteMethod(method), "Shadow generic reflectable method");
+                    dependencies.Add(factory.AddressTakenMethodEntrypoint(method), "Body of a reflectable method");
+                }
+
+                if (method.HasInstantiation)
+                {
+                    foreach (var instArg in method.Instantiation)
+                        dependencies.Add(factory.NecessaryTypeSymbol(instArg), "Reflectable generic method inst arg");
+                }
+
+                GenericMethodsTemplateMap.GetTemplateMethodDependencies(ref dependencies, factory, method);
+                GenericTypesTemplateMap.GetTemplateTypeDependencies(ref dependencies, factory, method.OwningType);
+            }
         }
 
         /// <summary>

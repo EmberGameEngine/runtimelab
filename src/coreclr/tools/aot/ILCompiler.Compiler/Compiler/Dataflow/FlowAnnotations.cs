@@ -317,8 +317,19 @@ namespace ILLink.Shared.TrimAnalysis
                     return DynamicallyAccessedMemberTypes.None;
 
                 blobReader.ReadUInt16(); // Prolog
-                return (DynamicallyAccessedMemberTypes)blobReader.ReadUInt32();
+                var value = (DynamicallyAccessedMemberTypes)blobReader.ReadUInt32();
+                if (value == DynamicallyAccessedMemberTypes.All && s_expBlazorDam != null && reader.IsAssembly
+                    && reader.GetString(reader.GetAssemblyDefinition().Name).StartsWith("Microsoft.AspNetCore.Components", StringComparison.Ordinal))
+                {
+                    value = s_expBlazorDam.Value;
+                }
+                return value;
             }
+
+            // EXPERIMENT ONLY.
+            private static readonly DynamicallyAccessedMemberTypes? s_expBlazorDam =
+                Environment.GetEnvironmentVariable("NAOT_EXP_BLAZOR_DAM") is string s && s.Length > 0
+                    ? (DynamicallyAccessedMemberTypes)int.Parse(s) : null;
 
             private static DynamicallyAccessedMemberTypes GetMemberTypesForConstraints(GenericParameterDesc genericParameter)
                 => genericParameter.HasDefaultConstructorConstraint ?

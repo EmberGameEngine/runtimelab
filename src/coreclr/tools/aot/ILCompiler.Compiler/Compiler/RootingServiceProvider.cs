@@ -63,7 +63,11 @@ namespace ILCompiler
             if (!_factory.MetadataManager.IsReflectionBlocked(method))
             {
                 _factory.TypeSystemContext.EnsureLoadableMethod(method);
-                _rootAdder(_factory.ReflectedMethod(method.GetCanonMethodTarget(CanonicalFormKind.Specific)), reason);
+                MethodDesc canonMethod = method.GetCanonMethodTarget(CanonicalFormKind.Specific);
+                if (_factory.MetadataManager.IsDelegateTargetWithoutInvoke(canonMethod)) // NAOT-LLVM: see ReflectedDelegateTargetNode.
+                    _rootAdder(_factory.ReflectedDelegateTarget(canonMethod), reason);
+                else
+                _rootAdder(_factory.ReflectedMethod(canonMethod), reason);
             }
         }
 
