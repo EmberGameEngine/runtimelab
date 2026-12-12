@@ -938,11 +938,15 @@ void WasmGCHeap::Sweep()
         block->markedCount = 0;
         // Coalescing adjacent holes invalidates object-start offsets.
         block->indexed = 0;
-        memset(block->oldStarts, 0, sizeof(block->oldStarts));
         Ages previous;
         // A nursery pass leaves every nonzero age intact. It only needs to
         // set age bits on the objects crossing from Gen0 to Gen1.
         bool preserve = m_condemned == 0;
+        // Unless a nursery pass keeps some survivors in Gen0, every survivor
+        // is older afterwards, so the marks are the new old-start map.
+        bool copyStarts = !m_deferPromotion;
+        if (!copyStarts || !count)
+            memset(block->oldStarts, 0, sizeof(block->oldStarts));
         // Only a mixed block needs a snapshot. All other survivors have
         // the same age, so promote and account for them once per block.
         unsigned youngest = block->youngest;
@@ -974,10 +978,7 @@ void WasmGCHeap::Sweep()
             {
                 liveBytes += bytes;
                 if (uniformAge)
-                {
                     block->age.Set(offset, uniformAge);
-                    block->SetOldStart(index);
-                }
                 return;
             }
             unsigned age = (preserve ? block->age : previous).Get(offset);
@@ -992,14 +993,14 @@ void WasmGCHeap::Sweep()
             }
             else if (!preserve)
                 block->age.Set(offset, age);
-            if (age)
+            if (age && !copyStarts)
                 block->SetOldStart(index);
             block->youngest = min((unsigned)block->youngest, age);
             block->oldest = max((unsigned)block->oldest, age);
         };
         if (count)
         {
-            block->live.Drain(visit);
+            block->live.Drain(visit, copyStarts ? block->oldStarts : nullptr);
             if (!mixed)
             {
                 block->youngest = block->oldest = (uint8_t)uniformAge;

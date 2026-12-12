@@ -65,8 +65,9 @@ class WasmGCHeap final : public IGCHeapInternal
             return true;
         }
 
+        // Optionally copies the marks to another map of BitmapWords words.
         template <class Visit>
-        void Drain(Visit visit)
+        void Drain(Visit visit, uint32_t* copy = nullptr)
         {
             // Pending work is empty by sweep time. Walk pairs of mark
             // words with i64.ctz while keeping single-word updates in Set.
@@ -75,6 +76,8 @@ class WasmGCHeap final : public IGCHeapInternal
             {
                 uint64_t b;
                 memcpy(&b, bits + word, sizeof(b));
+                if (copy)
+                    memcpy(copy + word, &b, sizeof(b));
                 if (!b)
                     continue;
                 memset(bits + word, 0, sizeof(b));
