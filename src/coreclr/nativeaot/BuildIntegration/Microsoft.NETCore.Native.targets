@@ -708,7 +708,10 @@ The .NET Foundation licenses this file to you under the MIT license.
       <NativeLibrary Include="$(IlcFrameworkNativePath)libicui18n.a" />
       <NativeLibrary Include="$(IlcFrameworkNativePath)libicudata.a" />
       <NativeLibrary Include="$(IlcFrameworkNativePath)libSystem.Globalization.Native.a" />
-      <NativeLibrary Include="$(IlcFrameworkNativePath)libSystem.Globalization.Native.Icudt.a" />
+      <!-- NAOT-LLVM: the JS host loads the data file of the browser ("DotNetJsApi.targets"). -->
+      <NativeLibrary Include="$(IlcFrameworkNativePath)libSystem.Globalization.Native.Icudt.a" Condition="'$(_targetOS)' != 'browser' or '$(DotNetJsApi)' != 'true'" />
+      <!-- NAOT-LLVM: Nothing refers to the data when the host does not load it, so a weak reference would not link it in. -->
+      <CustomLinkerArg Include="-Wl,--undefined=static_icu_data" Condition="'$(_targetOS)' == 'browser' and '$(DotNetJsApi)' != 'true'" />
     </ItemGroup>
 
     <ItemGroup>
