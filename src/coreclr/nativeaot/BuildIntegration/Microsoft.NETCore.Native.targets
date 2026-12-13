@@ -222,8 +222,8 @@ The .NET Foundation licenses this file to you under the MIT license.
   <!-- The properties below need to be defined only after we've found the correct runtime package reference -->
   <Target Name="SetupProperties" DependsOnTargets="$(IlcSetupPropertiesDependsOn)">
     <!-- NAOT-LLVM: The JS runtime of DotNetJsApi applications calls the exports synchronously, which JSPI turns into promises. -->
-    <Error Condition="'$(WasmEnableJspi)' == 'true' and ('$(_targetOS)' != 'browser' or '$(WasmEnableThreads)' == 'true' or '$(DotNetJsApi)' == 'true')"
-           Text="WasmEnableJspi is only supported for single-threaded browser applications that are not started through the JS runtime (DotNetJsApi)." />
+    <Error Condition="'$(WasmEnableJspi)' == 'true' and ('$(_targetOS)' != 'browser' or '$(DotNetJsApi)' == 'true')"
+           Text="WasmEnableJspi is only supported for browser applications that are not started through the JS runtime (DotNetJsApi)." />
     <!-- NAOT-LLVM: Workers run JS on a single thread and start applications through the JS runtime. -->
     <Error Condition="'$(WasmCloudflareWorkers)' == 'true' and ('$(_targetOS)' != 'browser' or '$(DotNetJsApi)' != 'true' or '$(WasmEnableThreads)' == 'true')"
            Text="WasmCloudflareWorkers needs a single-threaded browser application started through the JS runtime (DotNetJsApi)." />
@@ -460,8 +460,8 @@ The .NET Foundation licenses this file to you under the MIT license.
       <!-- Let the IL scanner fold "PackedSimd.IsSupported" like the Jit does without "simd128" (see ILLink.Substitutions.Wasm.xml). -->
       <IlcArg Condition="'$(_IlcNativeLlvm)' == 'true' or ('$(_targetArchitecture)' == 'wasm' and '$(WasmEnableSIMD)' != 'true')" Include="--feature:System.Runtime.Intrinsics.Wasm.PackedSimd.IsSupported=false" />
 
-      <!-- NAOT-LLVM: Blocking waits of the single-threaded browser runtime return to the event loop with JSPI (WasmJspi.Browser.cs). -->
-      <IlcArg Condition="'$(_targetOS)' == 'browser' and '$(WasmEnableThreads)' != 'true'" Include="--feature:System.Threading.WasmJspi.IsSupported=$([MSBuild]::ValueOrDefault('$(WasmEnableJspi)', 'false'))" />
+      <!-- NAOT-LLVM: Blocking waits of the browser's main thread return to the event loop with JSPI (WasmJspi.Browser.cs). -->
+      <IlcArg Condition="'$(_targetOS)' == 'browser'" Include="--feature:System.Threading.WasmJspi.IsSupported=$([MSBuild]::ValueOrDefault('$(WasmEnableJspi)', 'false'))" />
       <!-- NAOT-LLVM: The reflection-based JSON resolver keeps only the built-in converters of types the application can use
            (DefaultJsonTypeInfoResolver.Converters.TypeChecked.cs). TrimUnusedJsonConverters=false turns it off. -->
       <IlcArg Condition="'$(TrimUnusedJsonConverters)' != 'false'" Include="--feature:System.Text.Json.Serialization.Metadata.DefaultJsonTypeInfoResolver.IsTypeCheckedConverterLookupEnabled=true" />
@@ -763,7 +763,8 @@ The .NET Foundation licenses this file to you under the MIT license.
            getRandomValues, which every application calls at startup. The JS runtime of "DotNetJsApi" applications sets this too. -->
       <CustomLinkerArg Include="-s GROWABLE_ARRAYBUFFERS=0" Condition="'$(DotNetJsApi)' != 'true'" />
       <!-- NAOT-LLVM: JavaScript Promise Integration, for the blocking waits of WasmJspi.Browser.cs. The exports that can reach
-           a wait ("main") return promises. -->
+           a wait ("main") return promises. With threads, the entry points of the threads are promising too, but only the main
+           thread suspends. -->
       <CustomLinkerArg Include="-sJSPI;--js-library &quot;$(MSBuildThisFileDirectory.Replace('\', '/'))NaotJspi.lib.js&quot;" Condition="'$(WasmEnableJspi)' == 'true'" />
       <CustomLinkerArg Include="-s GLOBAL_BASE=$(IlcWasmGlobalBase)" />
       <CustomLinkerArg Include="-s TOTAL_STACK=$(IlcWasmStackSize)" />

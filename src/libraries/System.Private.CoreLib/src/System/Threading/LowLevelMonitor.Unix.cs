@@ -41,6 +41,14 @@ namespace System.Threading
 
         private void WaitCore()
         {
+#if NATIVEAOT && TARGET_BROWSER && FEATURE_WASM_MANAGED_THREADS
+            // NAOT-LLVM: The browser's main thread returns to the event loop while it waits (WasmJspi.Browser.Threads.cs).
+            if (WasmJspi.CanSuspend)
+            {
+                WasmJspi.WaitForMonitor(_nativeMonitor, Timeout.Infinite);
+                return;
+            }
+#endif
             Interop.Sys.LowLevelMonitor_Wait(_nativeMonitor);
         }
 
@@ -54,11 +62,26 @@ namespace System.Threading
                 return true;
             }
 
+#if NATIVEAOT && TARGET_BROWSER && FEATURE_WASM_MANAGED_THREADS
+            // NAOT-LLVM: See WaitCore().
+            if (WasmJspi.CanSuspend)
+            {
+                return WasmJspi.WaitForMonitor(_nativeMonitor, timeoutMilliseconds);
+            }
+#endif
+
             return Interop.Sys.LowLevelMonitor_TimedWait(_nativeMonitor, timeoutMilliseconds);
         }
 
         private void Signal_ReleaseCore()
         {
+#if NATIVEAOT && TARGET_BROWSER && FEATURE_WASM_MANAGED_THREADS
+            // NAOT-LLVM: Wake the browser's main thread if it waits for this monitor (WasmJspi.Browser.Threads.cs).
+            if (WasmJspi.IsSupported)
+            {
+                WasmJspi.OnMonitorSignaled(_nativeMonitor);
+            }
+#endif
             Interop.Sys.LowLevelMonitor_Signal_Release(_nativeMonitor);
         }
     }
