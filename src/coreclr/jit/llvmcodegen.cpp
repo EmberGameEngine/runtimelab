@@ -3530,15 +3530,20 @@ void Llvm::storeObjAtAddress(Value* baseAddress, Value* data, ClassLayout* layou
 {
     StructDesc* structDesc = getStructDesc(layout->GetClassHandle());
     size_t fieldCount = structDesc->getFieldCount();
-    unsigned lastLlvmFieldIndex = INT32_MAX;
+    // The first LLVM field that has not been stored yet.
+    unsigned nextLlvmFieldIndex = 0;
+
+    // The GC slots stored with a write barrier, here or by the recursive calls for struct fields.
+    unsigned slotCount = layout->GetSlotCount();
+    jitstd::vector<bool> slotsStored(slotCount, false, _compiler->getAllocator(CMK_Codegen));
 
     const llvm::StructLayout* dataLayout = nullptr;
     if (data->getType()->isStructTy())
     {
         dataLayout = m_context->Module.getDataLayout().getStructLayout(static_cast<llvm::StructType*>(data->getType()));
     }
-    auto copyPaddingFields = [=, &lastLlvmFieldIndex](unsigned endLlvmFieldIndex) {
-        for (unsigned llvmFieldIndex = lastLlvmFieldIndex + 1; llvmFieldIndex < endLlvmFieldIndex; llvmFieldIndex++)
+    auto copyPaddingFields = [=, &nextLlvmFieldIndex](unsigned endLlvmFieldIndex) {
+        for (unsigned llvmFieldIndex = nextLlvmFieldIndex; llvmFieldIndex < endLlvmFieldIndex; llvmFieldIndex++)
         {
             if (dataLayout != nullptr)
             {
@@ -3548,7 +3553,8 @@ void Llvm::storeObjAtAddress(Value* baseAddress, Value* data, ClassLayout* layou
                 _builder.CreateAlignedStore(fieldValue, address, getBlockAccessAlignment(), isVolatile);
             }
         }
-        lastLlvmFieldIndex = endLlvmFieldIndex;
+        // The field at "endLlvmFieldIndex" is stored by the caller.
+        nextLlvmFieldIndex = endLlvmFieldIndex + 1;
     };
 
     for (unsigned i = 0; i < fieldCount; i++)
@@ -3575,8 +3581,15 @@ void Llvm::storeObjAtAddress(Value* baseAddress, Value* data, ClassLayout* layou
         {
             assert(fieldDesc.getClassHandle() != NO_CLASS_HANDLE);
 
-            // recurse into struct
-            storeObjAtAddress(address, fieldData, _compiler->typGetObjLayout(fieldDesc.getClassHandle()), isVolatile);
+            // recurse into struct, which stores the GC slots in it with a write barrier
+            ClassLayout* fieldLayout = _compiler->typGetObjLayout(fieldDesc.getClassHandle());
+            storeObjAtAddress(address, fieldData, fieldLayout, isVolatile);
+
+            unsigned fieldEndSlot = min(slotCount, (fieldOffset + fieldLayout->GetSize()) / TARGET_POINTER_SIZE);
+            for (unsigned slot = fieldOffset / TARGET_POINTER_SIZE; slot < fieldEndSlot; slot++)
+            {
+                slotsStored[slot] = true;
+            }
         }
         else
         {
@@ -3584,6 +3597,7 @@ void Llvm::storeObjAtAddress(Value* baseAddress, Value* data, ClassLayout* layou
             {
                 // We can't be sure the address is on the heap, it could be the result of pointer arithmetic on a local var.
                 emitHelperCall(CORINFO_HELP_CHECKED_ASSIGN_REF, {address, fieldData});
+                slotsStored[fieldOffset / TARGET_POINTER_SIZE] = true;
             }
             else
             {
@@ -3595,6 +3609,19 @@ void Llvm::storeObjAtAddress(Value* baseAddress, Value* data, ClassLayout* layou
     if (dataLayout != nullptr)
     {
         copyPaddingFields(static_cast<unsigned>(dataLayout->getMemberOffsets().size()));
+    }
+
+    // With an explicit layout, a reference that overlaps a larger field is not a field of the LLVM struct (see
+    // "getStructDesc"): its bytes were stored above as part of that field or as padding, without a write barrier.
+    // Store each such reference again, with one.
+    for (unsigned slot = 0; slot < slotCount; slot++)
+    {
+        if (layout->IsGCRef(slot) && !slotsStored[slot])
+        {
+            Value* address = gepOrAddr(baseAddress, slot * TARGET_POINTER_SIZE);
+            Value* refValue = _builder.CreateAlignedLoad(getPtrLlvmType(), address, llvm::Align(TARGET_POINTER_SIZE), isVolatile);
+            emitHelperCall(CORINFO_HELP_CHECKED_ASSIGN_REF, {address, refValue});
+        }
     }
 }
 
