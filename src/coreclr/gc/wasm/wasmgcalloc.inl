@@ -146,8 +146,8 @@ void WasmGCHeap::AddHole(SmallBlock* block, uint8_t* start, size_t length)
     assert(length >= MinObject && length <= Capacity);
     header(start)->SetFree(length);
 
-    // Keep an extra bin for empty blocks. Using those first avoids turning
-    // blocks of cold, mature objects into mixed blocks on every young pass.
+    // Keep an extra bin for empty blocks. Refills use those last, so that
+    // a sweep beyond the cache limit can hand them back to libc.
     unsigned bin = length == Capacity ? BinCount - 1 : Bin(length);
     if (!block->holes[bin])
     {
@@ -173,16 +173,23 @@ inline void WasmGCHeap::UnlinkHole(SmallBlock** owner, uint8_t** link, unsigned 
 
 WasmGCHeap::Work WasmGCHeap::TakeHole(size_t bytes, bool align8, bool bias, unsigned maxProbes)
 {
-    // Prefer empty blocks, then a matching slot. Leave short, poorly
-    // fitting runs for a matching request or a last attempt before OOM.
+    // Prefer a matching slot, then the smallest bin of holes of at least
+    // MinRefill, then the largest shorter one, and empty blocks last.
+    // Taking the largest holes first would leave none for medium objects,
+    // and each such object would then add a block whose free rest spreads
+    // long-lived objects over ever more blocks. Leave short, poorly fitting
+    // runs for a matching request or a last attempt before OOM.
     unsigned first = Bin(bytes);
     unsigned limit = maxProbes == UINT_MAX ? first : max(first, Bin(MinHole));
     uint32_t bins = m_bins & ((~0u << limit) | (1u << first));
     constexpr unsigned empty = BinCount - 1;
     while (bins)
     {
-        unsigned bin = (bins & (1u << empty)) ? empty :
-                       (bins & (1u << first)) ? first : 31u - __builtin_clz(bins);
+        uint32_t used = bins & ~(1u << empty);
+        uint32_t roomy = used & (~0u << Bin(MinRefill));
+        unsigned bin = (bins & (1u << first)) ? first :
+                       roomy ? __builtin_ctz(roomy) :
+                       used ? 31u - __builtin_clz(used) : empty;
         SmallBlock** owner = &m_free[bin];
         unsigned probes = 0;
         while (*owner && probes < maxProbes)
@@ -310,8 +317,24 @@ bool WasmGCHeap::ExpandContext(gc_alloc_context* ac, size_t needed)
 void WasmGCHeap::StartContext(gc_alloc_context* ac, Work hole, size_t needed)
 {
     uint8_t* object = hole.object;
+    SmallBlock* block = Small(hole.owner);
+    // Remember the hole for a nursery sweep. The unused rest of a context
+    // goes back as a hole inside the recorded one, so it is not recorded twice.
+    size_t from = object - block->first;
+    size_t to = from + unused_array_size(object);
+    bool known = false;
+    for (unsigned i = 0; i < block->reusedCount && block->reusedCount <= MaxReused && !known; ++i)
+        known = block->reused[i][0] <= from && to <= block->reused[i][1];
+    if (!known && block->reusedCount < MaxReused)
+    {
+        block->reused[block->reusedCount][0] = (uint16_t)from;
+        block->reused[block->reusedCount][1] = (uint16_t)to;
+        ++block->reusedCount;
+    }
+    else if (!known)
+        block->reusedCount = ReusedOverflow;
     hole.owner->youngest = 0;
-    Small(hole.owner)->indexed = 0;
+    block->indexed = 0;
     AddYoungBlock(hole.owner);
     m_contextEnd = object + unused_array_size(object);
     ac->alloc_limit = ac->alloc_ptr = object;
@@ -727,6 +750,7 @@ void WasmGCHeap::ScanDirtyRun(Block* block, uint8_t* start, uint8_t* end)
     // mature block. Once verified it can be excluded for this whole run.
     Block* old = block;
     uint8_t* previous = nullptr;
+    bool previousYoung = false;
     // Slots in a reference array can straddle many clean cards. Let the
     // descriptor walker seek to the first relevant slot, including for
     // arrays of structs, and stop at the first slot outside this run.
@@ -741,15 +765,21 @@ void WasmGCHeap::ScanDirtyRun(Block* block, uint8_t* start, uint8_t* end)
                 if (target && target != previous)
                 {
                     previous = target;
+                    previousYoung = false;
                     if (!old->Contains(target))
                     {
                         Block* owner = Find(target);
                         if (owner && owner->youngest > 0)
                             old = owner;
                         else if (owner)
+                        {
                             Mark((Object*)target, 0, owner);
+                            previousYoung = Age(owner, target) == 0;
+                        }
                     }
                 }
+                if (target && previousYoung)
+                    KeepCard((uint8_t*)slot);
             });
         }
     }
@@ -773,7 +803,14 @@ void WasmGCHeap::ScanMixedDirtyRun(Block* block, uint8_t* start, uint8_t* end)
         go_through_object(method_table(p), p, size(p), slot, start, true, end, {
             if ((uint8_t*)slot >= end)
                 return false;
-            Mark((Object*)*slot, 0);
+            uint8_t* target = *slot;
+            Block* owner = target ? Find(target) : nullptr;
+            if (owner)
+            {
+                Mark((Object*)target, 0, owner);
+                if (Age(owner, target) == 0)
+                    KeepCard((uint8_t*)slot);
+            }
         });
         return true;
     };
@@ -856,6 +893,17 @@ void WasmGCHeap::ScanOlderBlocks()
                     ScanMixedDirtyRun(block, start, end);
                 else
                     ScanDirtyRun(block, start, end);
+                // Clean the cards whose older objects no longer refer to Gen0
+                // objects, so the following nursery passes skip them. A card
+                // shared with a neighboring allocation stays dirty for it.
+                for (size_t c = (size_t)start / CardSize; c < card; ++c)
+                {
+                    uint8_t* cardStart = (uint8_t*)(c * CardSize);
+                    if (cardStart >= block->first && cardStart + CardSize <= block->end)
+                        m_cards[c] = m_cards[c] == KeptCard ? DirtyCard : 0;
+                    else if (m_cards[c] == KeptCard)
+                        m_cards[c] = DirtyCard;
+                }
             }
             continue;
         }
@@ -869,6 +917,117 @@ void WasmGCHeap::ScanOlderBlocks()
             go_through_object_cl(method_table(p), p, size(p), slot, { Mark((Object*)*slot, 0); });
         }
     }
+}
+
+void WasmGCHeap::SweepReused(SmallBlock* block)
+{
+    // Each reused range was a whole hole at the last sweep, bounded by older
+    // objects or the block's ends. Those stay live in a nursery pass, so
+    // the holes outside the ranges stay valid and nothing coalesces across
+    // a range boundary.
+    auto reused = [block](uint8_t* p) {
+        size_t offset = p - block->first;
+        for (unsigned i = 0; i < block->reusedCount; ++i)
+        {
+            if (block->reused[i][0] <= offset && offset < block->reused[i][1])
+                return true;
+        }
+        return false;
+    };
+    // Short holes never start in a range: a context hands its rest back
+    // only from MinHole on, and the gaps below rebuilt there stay unlisted.
+    // Keep their bins without walking them; just list the block again.
+    for (unsigned bin = 0; bin < BinCount; ++bin)
+    {
+        if (bin < Bin(MinHole))
+        {
+            if (block->holes[bin])
+            {
+                block->nextFree[bin] = m_free[bin];
+                m_free[bin] = block;
+                m_bins |= 1u << bin;
+            }
+            continue;
+        }
+        uint8_t* hole = block->holes[bin];
+        block->holes[bin] = nullptr;
+        while (hole)
+        {
+            uint8_t* next = NextHole(hole);
+            if (!reused(hole))
+                AddHole(block, hole, unused_array_size(hole));
+            hole = next;
+        }
+    }
+
+    auto addGap = [&](uint8_t* start, uint8_t* end) {
+        if ((size_t)(end - start) < MinHole)
+            header(start)->SetFree(end - start);
+        else
+            AddHole(block, start, end - start);
+    };
+    unsigned youngest = max_generation;
+    for (unsigned i = 0; i < block->reusedCount; ++i)
+    {
+        uint8_t* cursor = block->first + block->reused[i][0];
+        uint8_t* end = block->first + block->reused[i][1];
+        size_t from = block->Index(cursor);
+        size_t to = block->Index(end);
+        for (size_t word = from / 32; word * 32 < to; ++word)
+        {
+            uint32_t bits = block->live.bits[word];
+            if (word == from / 32)
+                bits &= ~((1u << (from % 32)) - 1);
+            for (; bits; bits &= bits - 1)
+            {
+                size_t index = word * 32 + __builtin_ctz(bits);
+                if (index >= to)
+                    break;
+                uint8_t* p = block->At(index);
+                assert(p >= cursor && !header(p)->IsFree());
+                if (pinned(p))
+                    clear_pinned(p);
+                if (cursor != p)
+                    addGap(cursor, p);
+                size_t bytes = ObjectSize(p);
+                size_t offset = p - block->first;
+                cursor = p + bytes;
+                // Pinned objects allocated straight into Gen2 keep their age.
+                unsigned age = block->age.Get(offset);
+                if (age == 0 && m_deferPromotion)
+                    m_genBytes[0] += bytes;
+                else if (age == 0)
+                {
+                    age = 1;
+                    m_genBytes[1] += bytes;
+                    Current().promoted += bytes;
+                    block->age.Set(offset, 1);
+                }
+                youngest = min(youngest, age);
+            }
+        }
+        assert(cursor <= end);
+        if (cursor != end)
+            addGap(cursor, end);
+    }
+
+    // Every survivor is older now unless this pass defers promotion. The
+    // older objects outside the ranges are marked too, so the marks are
+    // the whole new old-start map.
+    if (!m_deferPromotion)
+        memcpy(block->oldStarts, block->live.bits, sizeof(block->oldStarts));
+    assert(!block->live.groups);
+    memset(block->live.bits, 0, sizeof(block->live.bits));
+    block->markedCount = 0;
+    block->indexed = 0;
+    block->denseCount = 0;
+    // The older objects outside the ranges are Gen1 or Gen2.
+    block->youngest = (uint8_t)min(youngest, 1u);
+    block->oldest = max(block->oldest, block->youngest);
+    // Gen0 survivors of a deferring pass stay inside the ranges, which
+    // remain bounded by older objects, so keep them for the next pass.
+    if (block->youngest != 0)
+        block->reusedCount = 0;
 }
 
 void WasmGCHeap::Sweep()
@@ -919,6 +1078,15 @@ void WasmGCHeap::Sweep()
             cached += Capacity - MinObject;
         }
         SmallBlock* block = Small(owner);
+        // A nursery pass frees no older objects, so in a block that holds
+        // both, only the reused holes can have changed.
+        if (m_condemned == 0 && block->youngest == 0 && block->oldest != 0 &&
+            block->reusedCount <= MaxReused)
+        {
+            SweepReused(block);
+            link = &block->next;
+            continue;
+        }
         memset(block->holes, 0, sizeof(block->holes));
         // A densely packed Gen2 block cannot have gained objects while
         // remaining old-only. If every object was marked, its layout and
@@ -1012,6 +1180,9 @@ void WasmGCHeap::Sweep()
         assert(cursor <= block->end);
         block->denseCount = dense ? (uint16_t)count : 0;
         block->denseBytes = (uint16_t)(cursor - block->first);
+        // Gen0 survivors kept by a deferring pass lie outside any reused
+        // range, so the next nursery pass sweeps all of this block.
+        block->reusedCount = count && block->youngest == 0 ? ReusedOverflow : 0;
         AddHole(block, cursor, block->end - cursor);
         link = &block->next;
     }
@@ -1136,6 +1307,19 @@ void WasmGCHeap::VerifyHeap(bool afterCollection)
                 if (oldStart != (Age(block, p) > 0))
                     HeapCorrupt("old-object start map out of date", p);
                 oldObjects += oldStart;
+                // A nursery pass sweeps only the reused ranges of a block
+                // that also holds older objects, so every Gen0 object of
+                // such a block must be inside one of them.
+                SmallBlock* small = Small(block);
+                if (!oldStart && block->oldest != 0 && small->reusedCount <= MaxReused)
+                {
+                    size_t offset = p - block->first;
+                    bool inside = false;
+                    for (unsigned r = 0; r < small->reusedCount && !inside; ++r)
+                        inside = small->reused[r][0] <= offset && offset + ObjectSize(p) <= small->reused[r][1];
+                    if (!inside)
+                        HeapCorrupt("Gen0 object outside the reused ranges", p);
+                }
             }
             if (m_trackWrites && Age(block, p) == 0 && (block->first < m_youngLow || block->end > m_youngHigh))
                 HeapCorrupt("Gen0 object outside the young range", p);
@@ -1154,6 +1338,21 @@ void WasmGCHeap::VerifyHeap(bool afterCollection)
                 starts += __builtin_popcount(small->oldStarts[word]);
             if (starts != oldObjects)
                 HeapCorrupt("old-object start map marks free space", block);
+            if (small->reusedCount > MaxReused && small->reusedCount != ReusedOverflow)
+                HeapCorrupt("invalid reused-range count", block);
+            // Only allocation makes a block young again and records ranges.
+            if (block->youngest != 0 && small->reusedCount != 0)
+                HeapCorrupt("reused ranges in a block without Gen0 objects", block);
+            for (unsigned r = 0; small->reusedCount <= MaxReused && r < small->reusedCount; ++r)
+            {
+                if (small->reused[r][0] >= small->reused[r][1] || small->reused[r][1] > Capacity)
+                    HeapCorrupt("invalid reused range", block->first + small->reused[r][0]);
+                for (unsigned other = 0; other < r; ++other)
+                {
+                    if (small->reused[r][0] < small->reused[other][1] && small->reused[other][0] < small->reused[r][1])
+                        HeapCorrupt("overlapping reused ranges", block->first + small->reused[r][0]);
+                }
+            }
             for (unsigned bin = 0; bin < BinCount; ++bin)
             {
                 for (uint8_t* hole = small->holes[bin]; hole; hole = NextHole(hole))
