@@ -400,7 +400,10 @@ namespace System.Runtime
         [RuntimeExport("RhpHandleUnhandledException")]
         private static void HandleUnhandledException(object exception)
         {
-            GetAppendStackFrame(exception)(exception, 0, 0); // Append JS frames to this unhandled exception for better diagnostics.
+            if (!RuntimeAugments.PreciseVirtualUnwind)
+            {
+                GetAppendStackFrame(exception)(exception, 0, 0); // Append JS frames to this unhandled exception for better diagnostics.
+            }
             OnUnhandledExceptionViaClassLib(exception);
             FailFastViaClasslib(RhFailFastReason.UnhandledException, exception, exception.GetMethodTable());
         }

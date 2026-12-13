@@ -44,19 +44,15 @@ namespace System
             //
             if (isFirstFrame)
             {
-                // Our implementation of "RhGetCurrentThreadStackTrace" caches the JS stack trace with this pattern,
-                // so, while we do have to parse the trace twice, we avoid a complex memory allocation contract.
-                int eipCount = RuntimeImports.RhpGetCurrentBrowserThreadStackTrace(0, ReportAllFramesAsJS());
-                IntPtr[] allEips = new IntPtr[eipCount];
-                fixed (void* pEips = allEips)
-                    RuntimeImports.RhpGetCurrentBrowserThreadStackTrace((nuint)pEips, ReportAllFramesAsJS());
+                IntPtr[] allEips = CaptureBrowserStackTrace();
 
                 // Skip the following frames:
+                //  CaptureBrowserStackTrace
                 //  AppendStack (this frame)
                 //  AppendExceptionStackFrame
                 //  DispatchException
                 //  RhpThrowEx
-                int skipppedEipCount = SkipSystemFrames(allEips, skipCount: 4);
+                int skipppedEipCount = SkipSystemFrames(allEips, skipCount: 5);
 
                 // Q: could we use "_corDbgStackTrace" and "_idxFirstFreeStackTraceEntry" directly?
                 // A: yes, but it would require careful consideration of the interaction with all other mutation
@@ -91,11 +87,24 @@ namespace System
             //    [...] - the UTF16 code points themselves, tightly packed (the last 'chunk' may be padded with zeroes).
             //
             IntPtr[] eips = _eips;
+            if (eips == null)
+            {
+                return;
+            }
+
             int index = _eipConsumedCount;
             while (index < eips.Length)
             {
-                IntPtr eip = eips[index++];
+                IntPtr eip = eips[index];
                 Debug.Assert(eip != EdiSeparator); // Should never appear in data from JS.
+                if (GetBrowserFrameLengthInChunks(eip) > eips.Length - index)
+                {
+                    // An incomplete frame. Appending it would make the trace unreadable.
+                    index = eips.Length;
+                    break;
+                }
+
+                index++;
                 AppendStackIP(eip);
 
                 int jsFrameLength = GetBrowserFrameInfoWithBias(eip, out int wasmFunctionIndexWithBias);
@@ -149,13 +158,44 @@ namespace System
             return reportAllFramesAsJS - 1;
         }
 
+        // Captures the stack trace of the current thread in the browser's "IP array" format (see "AppendStack"). The
+        // trace includes this method's frame.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static unsafe IntPtr[] CaptureBrowserStackTrace()
+        {
+            const int CaptureOperation = 0;
+            const int CopyOperation = 1;
+            const int ReleaseOperation = 2;
+
+            int allFramesAsJS = ReportAllFramesAsJS();
+            int eipCount;
+            int handle = RuntimeImports.RhpBrowserThreadStackTrace(CaptureOperation, 0, (nuint)(&eipCount), allFramesAsJS);
+
+            IntPtr[] eips;
+            try
+            {
+                eips = new IntPtr[eipCount];
+            }
+            catch
+            {
+                RuntimeImports.RhpBrowserThreadStackTrace(ReleaseOperation, handle, 0, 0);
+                throw;
+            }
+
+            fixed (void* pEips = eips)
+                RuntimeImports.RhpBrowserThreadStackTrace(CopyOperation, handle, (nuint)pEips, allFramesAsJS);
+
+            return eips;
+        }
+
         internal static int SkipSystemFrames(IntPtr[] eips, int skipCount)
         {
             // Skip only if the stack trace is intact (we did not fall back to native frames). We could be
             // even more precise here by comparing actual function indices, but the need for that has not
-            // yet been demonstrated.
+            // yet been demonstrated. A short trace (see "Error.stackTraceLimit") may end before all of the
+            // system frames, leaving nothing to report.
             int skipppedEipCount = 0;
-            for (int i = 0; i < skipCount; i++)
+            for (int i = 0; i < skipCount && skipppedEipCount < eips.Length; i++)
             {
                 IntPtr eip = eips[skipppedEipCount];
                 GetBrowserFrameInfoWithBias(eip, out int wasmFunctionIndexWithBias);
@@ -168,10 +208,10 @@ namespace System
                 skipppedEipCount += GetBrowserFrameLengthInChunks(eip);
             }
 
-            return skipppedEipCount;
+            return Math.Min(skipppedEipCount, eips.Length);
         }
 
-        // Keep the parsing code in sync with "RhpGetCurrentBrowserThreadStackTrace" in "StackTrace.Browser.cpp".
+        // Keep the parsing code in sync with "RhpBrowserThreadStackTrace" in "wasm/StackTrace.cpp".
         internal static int GetBrowserFrameInfoWithoutBias(nint eip, out int wasmFunctionIndex)
         {
             int jsFrameLength = GetBrowserFrameInfoWithBias(eip, out wasmFunctionIndex);

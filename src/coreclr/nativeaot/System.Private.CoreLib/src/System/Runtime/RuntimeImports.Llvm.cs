@@ -221,8 +221,8 @@ namespace System.Runtime
         internal static unsafe partial float modff(float x, float* intptr);
 
         [MethodImpl(MethodImplOptions.InternalCall)]
-        [RuntimeImport(RuntimeLibrary, "RhpGetCurrentBrowserThreadStackTrace")]
-        internal static extern unsafe int RhpGetCurrentBrowserThreadStackTrace(JSPointerType pOutputBuffer, int allFramesAsJS);
+        [RuntimeImport(RuntimeLibrary, "RhpBrowserThreadStackTrace")]
+        internal static extern unsafe int RhpBrowserThreadStackTrace(int operation, int handle, JSPointerType pBuffer, int allFramesAsJS);
 
         [MethodImpl(MethodImplOptions.InternalCall)]
         [RuntimeImport(RuntimeLibrary, "RhpGetStackTraceIpCanary")]

@@ -12,9 +12,14 @@ namespace System
         private bool AppendIpForPreciseVirtualUnwind(IntPtr ip, bool isFirstFrame, bool isFirstRethrowFrame)
         {
             Debug.Assert(!isFirstRethrowFrame || isFirstFrame);
-            if (RuntimeAugments.PreciseVirtualUnwind && (ip != 0))
+            if (RuntimeAugments.PreciseVirtualUnwind)
             {
-                AppendStackIP(ip);
+                // A frame without a stack trace IP (a method without stack trace metadata) is left out. It must not
+                // reach the native unwind path, which does not apply to precise traces.
+                if (ip != 0)
+                {
+                    AppendStackIP(ip);
+                }
                 return true;
             }
             return false;
