@@ -64,8 +64,9 @@ bool WasmGCHeap::StartEvacuation(ScanContext* sc)
         return false;
     bool requested = m_compactRequested || m_releaseEmpty || m_evacuateMode == 2;
 
-    // The free space of old, partly used blocks as of their last sweep.
-    // Blocks with Gen0 objects have been allocated in since then.
+    // The free space of partly used blocks as of their last sweep bounds
+    // the space trapped now, since allocation only fills holes. Skip the
+    // walk of the holes when even that is too little.
     size_t trapped = 0;
     size_t smallBlocks = 0;
     for (Block* block = m_blocks; block; block = block->next)
@@ -74,11 +75,12 @@ bool WasmGCHeap::StartEvacuation(ScanContext* sc)
             continue;
         ++smallBlocks;
         SmallBlock* small = Small(block);
-        if (block->youngest != 0 && small->liveBytes)
+        if (small->liveBytes)
             trapped += Capacity - small->liveBytes;
     }
     constexpr size_t MiB = 1024 * 1024;
-    if (!trapped || (!requested && (trapped < MiB || trapped < m_committed / 100 * m_evacuatePercent)))
+    size_t threshold = requested ? 1 : max(MiB, m_committed / 100 * m_evacuatePercent);
+    if (trapped < threshold)
         return false;
 
     auto* entries = (EvacuationEntry*)malloc(smallBlocks * sizeof(EvacuationEntry));
@@ -90,6 +92,7 @@ bool WasmGCHeap::StartEvacuation(ScanContext* sc)
     size_t maxLive = requested ? Capacity - Capacity / 8 : Capacity / 2;
     size_t count = 0;
     size_t usable = 0;
+    trapped = 0;
     for (Block* block = m_blocks; block; block = block->next)
     {
         if (block->dedicated)
@@ -104,13 +107,25 @@ bool WasmGCHeap::StartEvacuation(ScanContext* sc)
             for (uint8_t* hole = small->holes[bin]; hole; hole = NextHole(hole))
                 (bin >= Bin(MinRefill) ? coarse : fine) += unused_array_size(hole);
         }
-        bool eligible = block->youngest != 0 && small->liveBytes && small->liveBytes <= maxLive && !small->holdsPinned;
+        // The listed holes are free now. A block allocated in since its
+        // sweep may hold more than its live bytes then, dead or alive.
+        size_t occupied = Capacity - min(Capacity, coarse + fine);
+        size_t live = block->youngest != 0 ? min(occupied, (size_t)small->liveBytes) : occupied;
+        if (live)
+            trapped += Capacity - occupied;
+        bool eligible = live && live <= maxLive && !small->holdsPinned;
         EvacuationEntry& entry = entries[count++];
         entry.block = small;
-        entry.live = eligible ? small->liveBytes : UINT32_MAX;
+        entry.live = eligible ? (uint32_t)live : UINT32_MAX;
         entry.usable = (uint32_t)(coarse + fine / 2);
         entry.free = (uint32_t)(coarse + fine);
         usable += entry.usable;
+    }
+
+    if (trapped < threshold)
+    {
+        free(entries);
+        return false;
     }
 
     // Admit the sparsest candidates while their live data fits into three
