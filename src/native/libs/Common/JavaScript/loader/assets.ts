@@ -1,6 +1,7 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+// NAOT-LLVM: unwraps the ICU data file that is served as a WebAssembly module.
 import { unwrapIcuData } from "./icu-wasm";
 import type { JsModuleExports, JsAsset, AssemblyAsset, WasmAsset, IcuAsset, EmscriptenModuleInternal, WebAssemblyBootResourceType, AssetEntryInternal, PromiseCompletionSource, LoadBootResourceCallback, InstantiateWasmSuccessCallback, SymbolsAsset, AssetBehaviors, VfsAsset } from "./types";
 
@@ -147,6 +148,7 @@ export async function fetchIcu(asset: IcuAsset): Promise<void> {
     }
     if (bytes) {
         await nativeModulePromiseController.promise;
+        // NAOT-LLVM: the data can be wrapped in a WebAssembly module; bare data passes through.
         dotnetBrowserHostExports.loadIcuData(unwrapIcuData(bytes));
     }
 }
