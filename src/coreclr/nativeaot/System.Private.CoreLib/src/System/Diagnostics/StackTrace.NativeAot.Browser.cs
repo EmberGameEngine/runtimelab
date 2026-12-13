@@ -13,14 +13,12 @@ namespace System.Diagnostics
         /// Initialize the stack trace using the JS "Error.prototype.stack" API.
         /// </summary>
         [MethodImpl(MethodImplOptions.NoInlining)]
-        private unsafe void InitializeForCurrentThreadViaNativeUnwind(int skipSystemFrames, int skipFrames, bool needFileInfo)
+        private void InitializeForCurrentThreadViaNativeUnwind(int skipSystemFrames, int skipFrames, bool needFileInfo)
         {
-            int eipCount = RuntimeImports.RhpGetCurrentBrowserThreadStackTrace(0, Exception.ReportAllFramesAsJS());
-            IntPtr[] eips = new IntPtr[eipCount];
-            fixed (void* pEips = eips)
-                RuntimeImports.RhpGetCurrentBrowserThreadStackTrace((nuint)pEips, Exception.ReportAllFramesAsJS());
+            IntPtr[] eips = Exception.CaptureBrowserStackTrace();
 
-            int skippedEipCount = Exception.SkipSystemFrames(eips, skipSystemFrames + 1);
+            // Skip "CaptureBrowserStackTrace" and this frame.
+            int skippedEipCount = Exception.SkipSystemFrames(eips, skipSystemFrames + 2);
             InitializeForIpAddressArrayViaNativeUnwind(eips, skipFrames, needFileInfo, skippedEipCount);
         }
 
@@ -39,6 +37,11 @@ namespace System.Diagnostics
             for (int eipIndex = skippedEipCount, actualFrameIndex = 0; eipIndex < eips.Length; actualFrameIndex++)
             {
                 IntPtr eip = eips[eipIndex];
+                if (Exception.GetBrowserFrameLengthInChunks(eip) > eips.Length - eipIndex)
+                {
+                    break; // An incomplete frame.
+                }
+
                 if (actualFrameIndex >= skipFrames && eip != Exception.EdiSeparator)
                 {
                     outputFrameCount++;
@@ -54,6 +57,11 @@ namespace System.Diagnostics
                 for (int eipIndex = skippedEipCount, actualFrameIndex = 0; eipIndex < eips.Length; actualFrameIndex++)
                 {
                     IntPtr eip = eips[eipIndex];
+                    if (Exception.GetBrowserFrameLengthInChunks(eip) > eips.Length - eipIndex)
+                    {
+                        break;
+                    }
+
                     if (actualFrameIndex >= skipFrames)
                     {
                         if (outputFrameIndex >= outputFrameCount)

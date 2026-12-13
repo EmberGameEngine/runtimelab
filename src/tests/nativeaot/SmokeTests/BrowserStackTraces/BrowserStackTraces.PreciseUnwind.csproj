@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- NAOT-LLVM: BrowserStackTraces with precise virtual unwinding, where the managed frames come from the shadow stack. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <CLRTestKind>BuildAndRun</CLRTestKind>
+    <CLRTestPriority>0</CLRTestPriority>
+    <CLRTestExitCode>0</CLRTestExitCode>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <RequiresProcessIsolation>true</RequiresProcessIsolation>
+    <ReferenceXUnitWrapperGenerator>false</ReferenceXUnitWrapperGenerator>
+    <CLRTestTargetUnsupported Condition="'$(TargetsBrowser)' != 'true'">true</CLRTestTargetUnsupported>
+    <IlcWasmMethodLevelVirtualUnwindModel>precise</IlcWasmMethodLevelVirtualUnwindModel>
+    <DefineConstants>$(DefineConstants);PRECISE_UNWIND</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="BrowserStackTraces.cs" />
+  </ItemGroup>
+</Project>

@@ -20,21 +20,22 @@ namespace System.Diagnostics
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        private unsafe void BuildStackFrameViaNativeUnwind(int frameIndex, bool needFileInfo)
+        private void BuildStackFrameViaNativeUnwind(int frameIndex, bool needFileInfo)
         {
-            frameIndex += 1; // We may have a value that has already overflown or will overflow.
+            frameIndex += 2; // Skip "CaptureBrowserStackTrace" and this frame. We may have a value that has already overflown or will overflow.
             if (frameIndex < 0)
                 frameIndex = int.MaxValue;
 
             // We have to parse the entire stack to get just one frame...
-            int eipCount = RuntimeImports.RhpGetCurrentBrowserThreadStackTrace(0, Exception.ReportAllFramesAsJS());
-            IntPtr[] eips = new IntPtr[eipCount];
-            fixed (void* pEips = eips)
-                RuntimeImports.RhpGetCurrentBrowserThreadStackTrace((nuint)pEips, Exception.ReportAllFramesAsJS());
-
-            for (int eipIndex = 0, actualFrameIndex = 0; eipIndex < eipCount; actualFrameIndex++)
+            IntPtr[] eips = Exception.CaptureBrowserStackTrace();
+            for (int eipIndex = 0, actualFrameIndex = 0; eipIndex < eips.Length; actualFrameIndex++)
             {
                 int length = Exception.GetBrowserFrameLengthInChunks(eips[eipIndex]);
+                if (length > eips.Length - eipIndex)
+                {
+                    break; // An incomplete frame.
+                }
+
                 if (frameIndex == actualFrameIndex)
                 {
                     // Trim the EIP array to avoid rooting the whole thing.

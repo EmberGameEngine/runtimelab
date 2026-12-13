@@ -164,8 +164,11 @@ namespace System
             IntPtr[]? stackTrace = _corDbgStackTrace;
             if (stackTrace != null)
             {
-                IntPtr[] newStackTrace = new IntPtr[stackTrace.Length];
-                Array.Copy(stackTrace, 0, newStackTrace, 0, stackTrace.Length);
+                // NAOT-LLVM: copy only the used entries, so that restoring does not have to find the end by looking for
+                // a zero. On the browser, zero is a valid entry (an unknown frame or a missing offset).
+                int usedLength = Math.Min(_idxFirstFreeStackTraceEntry, stackTrace.Length);
+                IntPtr[] newStackTrace = new IntPtr[usedLength];
+                Array.Copy(stackTrace, 0, newStackTrace, 0, usedLength);
                 stackTrace = newStackTrace;
             }
             return new DispatchState(stackTrace);
@@ -180,8 +183,7 @@ namespace System
                 IntPtr[] newStackTrace = new IntPtr[stackTrace.Length + 1];
                 Array.Copy(stackTrace, 0, newStackTrace, 0, stackTrace.Length);
                 stackTrace = newStackTrace;
-                while (stackTrace[idxFirstFreeStackTraceEntry] != (IntPtr)0)
-                    idxFirstFreeStackTraceEntry++;
+                idxFirstFreeStackTraceEntry = stackTrace.Length - 1; // NAOT-LLVM: see CaptureDispatchState.
                 stackTrace[idxFirstFreeStackTraceEntry++] = EdiSeparator;
             }
 
