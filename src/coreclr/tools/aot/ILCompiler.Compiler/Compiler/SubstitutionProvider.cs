@@ -38,9 +38,8 @@ namespace ILCompiler
                 if (TryGetFeatureCheckValue(ecmaMethod, out bool value))
                     return BodySubstitution.Create(value ? 1 : 0);
 
-                // NAOT-LLVM
-                if (IsResourceStringLookupReturningKey(ecmaMethod))
-                    return BodySubstitution.ReturnFirstArgument;
+                if (GetResourceKeySubstitution(ecmaMethod) is BodySubstitution resourceKeySubstitution) // NAOT-LLVM
+                    return resourceKeySubstitution;
             }
 
             return null;

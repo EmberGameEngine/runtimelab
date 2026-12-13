@@ -450,6 +450,7 @@ namespace ILCompiler
             }
 
             SubstitutionProvider substitutionProvider = new SubstitutionProvider(logger, featureSwitches, substitutions);
+            substitutionProvider.AddResourceKeyRules(Get(_command.ResourceKeys)); // NAOT-LLVM
             ILProvider unsubstitutedILProvider = ilProvider;
             ilProvider = new SubstitutedILProvider(ilProvider, substitutionProvider, new DevirtualizationManager());
 
