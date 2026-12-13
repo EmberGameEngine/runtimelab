@@ -325,7 +325,16 @@ namespace Internal.Runtime
                 // NAOT-LLVM: the compiler can leave the hash code of a composite type out (zero) to save space
                 // (see --omitcompositetypehashcodes); compute it from the components, the way the compiler would.
                 uint hashCode = _uHashCode;
-                return hashCode != 0 ? hashCode : ComputeCompositeHashCode();
+                if (hashCode == 0)
+                {
+                    hashCode = ComputeCompositeHashCode();
+#if TARGET_WASM
+                    // WebAssembly has no read-only data, so keep the result for the next time. Every thread computes
+                    // the same value. A hash code that is really zero is computed again each time, which is still right.
+                    _uHashCode = hashCode;
+#endif
+                }
+                return hashCode;
             }
 #if TYPE_LOADER_IMPLEMENTATION
             set
