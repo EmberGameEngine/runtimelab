@@ -3,6 +3,8 @@
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
@@ -27,6 +29,7 @@ public static partial class Program
         Run(nameof(GCWhileOtherThreadSpins), GCWhileOtherThreadSpins);
         Run(nameof(FinalizerThread), FinalizerThread);
         Run(nameof(ThreadPoolTasks), ThreadPoolTasks);
+        Run(nameof(WarnOnBlockingWait), WarnOnBlockingWait);
         Run(nameof(StackLimitsOnOtherThreads), StackLimitsOnOtherThreads);
         Run(nameof(EnterCooperativeModeWhileCompacting), EnterCooperativeModeWhileCompacting);
         Run(nameof(VolatileFieldsOfPackedStructs), VolatileFieldsOfPackedStructs);
@@ -406,6 +409,39 @@ public static partial class Program
         GC.Collect();
         GC.WaitForPendingFinalizers();
         return s_finalized == 100 && s_finalizerThreadId != Environment.CurrentManagedThreadId;
+    }
+
+    // A JS interop thread can ask for a warning before each blocking wait. The wait then goes ahead.
+    [DynamicDependency("WarnOnBlockingWaitOnJSInteropThread", typeof(Thread))]
+    private static bool WarnOnBlockingWait()
+    {
+        FieldInfo? warn = typeof(Thread).GetField("WarnOnBlockingWaitOnJSInteropThread", BindingFlags.Public | BindingFlags.Static);
+        if (warn == null)
+        {
+            // Only threaded WebAssembly has it.
+            return !OperatingSystem.IsBrowser() && !OperatingSystem.IsWasi();
+        }
+
+        using var signal = new ManualResetEventSlim();
+        var thread = new Thread(() =>
+        {
+            Thread.Sleep(100);
+            signal.Set();
+        });
+        thread.Start();
+
+        warn.SetValue(null, true);
+        try
+        {
+            signal.Wait();
+        }
+        finally
+        {
+            warn.SetValue(null, false);
+        }
+
+        thread.Join();
+        return signal.IsSet;
     }
 
     private static bool ThreadPoolTasks()
