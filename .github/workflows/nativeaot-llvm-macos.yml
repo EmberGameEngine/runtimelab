@@ -109,7 +109,7 @@ jobs:
       - name: Build LLVM
         run: |
           set -euo pipefail
-          key=$(shasum -a 256 eng/pipelines/runtimelab/install-llvm.ps1 | cut -c1-32)
+          key=$(cat eng/pipelines/runtimelab/install-llvm.ps1 eng/pipelines/runtimelab/tools.json | shasum -a 256 | cut -c1-32)
           if [ "$(cat "$NAOT_TOOLS_DIR/llvm/key" 2>/dev/null)" != "$key" ]; then
             rm -rf "$NAOT_TOOLS_DIR/llvm"
             pwsh ./eng/pipelines/runtimelab/install-llvm.ps1 -CI -CloneDir "$NAOT_TOOLS_DIR/llvm" -Configs Release

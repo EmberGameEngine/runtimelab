@@ -271,7 +271,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ${{ env.NAOT_TOOLS_DIR }}\llvm
-          key: llvm-windows-x64-release-${{ hashFiles('eng/pipelines/runtimelab/install-llvm.ps1') }}
+          key: llvm-windows-x64-release-${{ hashFiles('eng/pipelines/runtimelab/install-llvm.ps1', 'eng/pipelines/runtimelab/tools.json') }}
 
       - name: Build LLVM
         if: steps.llvm-cache.outputs.cache-hit != 'true'
@@ -409,7 +409,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ${{ env.NAOT_TOOLS_DIR }}/llvm
-          key: llvm-linux-x64-release-${{ hashFiles('eng/pipelines/runtimelab/install-llvm.ps1') }}
+          key: llvm-linux-x64-release-${{ hashFiles('eng/pipelines/runtimelab/install-llvm.ps1', 'eng/pipelines/runtimelab/tools.json') }}
 
       - name: Build LLVM
         if: steps.llvm-cache.outputs.cache-hit != 'true'
@@ -539,12 +539,14 @@ jobs:
         if: steps.llvm-installer.outputs.cache-hit != 'true'
         run: |
           New-Item -ItemType Directory -Force "$env:RUNNER_TEMP/llvm-installer" | Out-Null
-          curl.exe -fLsS --retry 3 https://github.com/llvm/llvm-project/releases/download/llvmorg-22.1.8/LLVM-22.1.8-win64.exe -o "$env:RUNNER_TEMP/llvm-installer/LLVM-22.1.8-win64.exe"
+          . ./eng/pipelines/runtimelab/ci-variables.ps1
+          Save-VerifiedDownload -Uri https://github.com/llvm/llvm-project/releases/download/llvmorg-22.1.8/LLVM-22.1.8-win64.exe -OutFile "$env:RUNNER_TEMP/llvm-installer/LLVM-22.1.8-win64.exe"
 
       - name: Install clang matching the JIT's LLVM bitcode version
         run: |
           $installer = "$env:RUNNER_TEMP/llvm-installer/LLVM-22.1.8-win64.exe"
-          if ((Get-FileHash $installer).Hash -ne '16e5709785fef73c854646241c4a92c5cd574318d1b33c63330dd7721903e55c') { throw 'Unexpected LLVM installer hash' }
+          $expected = (Get-Content eng/pipelines/runtimelab/tools.json -Raw | ConvertFrom-Json).sha256.'LLVM-22.1.8-win64.exe'
+          if ((Get-FileHash $installer).Hash -ne $expected) { throw 'Unexpected LLVM installer hash' }
           $result = Start-Process -FilePath $installer -ArgumentList /S -WindowStyle Hidden -Wait -PassThru
           if ($result.ExitCode -ne 0) { throw 'LLVM installation failed' }
 
