@@ -69,7 +69,10 @@ if /i "%__Arch%" == "wasm" (
             exit /B 1
         )
 
-        set __ExtraCmakeParams=%__ExtraCmakeParams% "-DCMAKE_TOOLCHAIN_FILE=%EMSDK%/upstream/emscripten/cmake/Modules/Platform/Emscripten.cmake"
+        rem NAOT-LLVM: a regular emsdk installation has Emscripten under "upstream", the composed SDK at its root.
+        set "__EmscriptenRoot=%EMSDK%/emscripten"
+        if exist "%EMSDK%\upstream\emscripten" set "__EmscriptenRoot=%EMSDK%/upstream/emscripten"
+        set __ExtraCmakeParams=!__ExtraCmakeParams! "-DCMAKE_TOOLCHAIN_FILE=!__EmscriptenRoot!/cmake/Modules/Platform/Emscripten.cmake"
         set CMakeToolPrefix=emcmake
         rem Use WASM-specific tryrun cache to speed up CMake configure
         set __ExtraCmakeParams="-C %__repoRoot%/eng/native/tryrun.browser.cmake" !__ExtraCmakeParams!
