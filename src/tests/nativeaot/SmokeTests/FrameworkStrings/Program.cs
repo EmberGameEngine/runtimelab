@@ -70,6 +70,9 @@ foreach (var name in refNames)
 #if RESOURCE_KEYS
 if (refNames.Length != 0)
     throw new Exception();
+
+// NAOT-LLVM: resource classes other than SR return their keys too.
+GeneratedResources.Check();
 #endif
 
 return 0;

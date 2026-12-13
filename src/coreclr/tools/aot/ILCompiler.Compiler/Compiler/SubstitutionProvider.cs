@@ -18,7 +18,7 @@ using Debug = System.Diagnostics.Debug;
 
 namespace ILCompiler
 {
-    public class SubstitutionProvider
+    public partial class SubstitutionProvider // NAOT-LLVM: partial
     {
         private readonly FeatureSwitchHashtable _hashtable;
 
@@ -37,6 +37,10 @@ namespace ILCompiler
 
                 if (TryGetFeatureCheckValue(ecmaMethod, out bool value))
                     return BodySubstitution.Create(value ? 1 : 0);
+
+                // NAOT-LLVM
+                if (IsResourceStringLookupReturningKey(ecmaMethod))
+                    return BodySubstitution.ReturnFirstArgument;
             }
 
             return null;

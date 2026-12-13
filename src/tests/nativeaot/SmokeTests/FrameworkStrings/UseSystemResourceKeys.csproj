@@ -16,5 +16,6 @@
 
   <ItemGroup>
     <Compile Include="Program.cs" />
+    <Compile Include="Program.ResourceClass.cs" /> <!-- NAOT-LLVM -->
   </ItemGroup>
 </Project>

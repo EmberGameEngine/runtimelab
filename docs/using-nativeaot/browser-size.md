@@ -74,7 +74,7 @@ Removes the data that maps code addresses to method names. Exception stack trace
 
 | Property | What it removes | What the app loses |
 | --- | --- | --- |
-| `UseSystemResourceKeys=true` | framework resource strings | exception messages from the framework become resource keys |
+| `UseSystemResourceKeys=true` | framework resource strings, and the resource lookups of other classes generated from `.resx` files (such as Blazor's routing messages) | exception messages from the framework and those classes become resource keys |
 | `EventSourceSupport=false` | EventSource and its event providers | runtime and library tracing |
 | `DebuggerSupport=false` | debugger attributes and display helpers | debugger display text for framework types |
 | `MetricsSupport=false` | `System.Diagnostics.Metrics` support in the libraries | built-in metrics |
