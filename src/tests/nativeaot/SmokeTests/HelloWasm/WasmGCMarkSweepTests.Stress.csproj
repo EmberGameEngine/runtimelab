@@ -16,5 +16,7 @@
     <!-- A collection at the first visit of every safe point, with the heap verified before and after each one. -->
     <IlcArg Include="--codegenopt:JitGcStress=1" />
     <IlcArg Include="--runtimeopt:HeapVerify=1" />
+    <!-- Evacuate in every full collection, so stress also moves objects. -->
+    <IlcArg Include="--runtimeopt:GCWasmEvacuate=2" />
   </ItemGroup>
 </Project>

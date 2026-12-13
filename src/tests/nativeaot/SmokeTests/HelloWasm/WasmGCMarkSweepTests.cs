@@ -46,6 +46,8 @@ internal static unsafe class WasmGCMarkSweepTests
             Run(nameof(TestNoGCRegion), TestNoGCRegion);
         Run(nameof(TestApiContract), TestApiContract);
         Run(nameof(TestFragmentationSoak), TestFragmentationSoak);
+        Run(nameof(TestEvacuation), TestEvacuation);
+        Run(nameof(TestEvacuationPins), TestEvacuationPins);
         return 100;
     }
 
@@ -237,7 +239,7 @@ internal static unsafe class WasmGCMarkSweepTests
         Check(full.PromotedBytes >= MiB, $"Promoted only {full.PromotedBytes} bytes.");
         Check(full.FragmentedBytes >= 0 && full.FragmentedBytes <= full.HeapSizeBytes, "Implausible fragmentation.");
         Check(full.TotalAvailableMemoryBytes > 0 && full.MemoryLoadBytes > 0, "No memory load.");
-        Check(!full.Compacted && !full.Concurrent, "This heap neither compacts nor collects concurrently.");
+        Check(!full.Concurrent, "This heap does not collect concurrently.");
         Check(full.GenerationInfo.Length == 5 && full.PauseDurations.Length == 2, "Unexpected info shape.");
         Check(full.PauseDurations[0] >= TimeSpan.Zero && full.PauseTimePercentage >= 0, "Negative pause.");
 
@@ -490,6 +492,186 @@ internal static unsafe class WasmGCMarkSweepTests
         Console.WriteLine($"Soak: live {liveBytes / 1024} KiB, peak committed {peakCommitted / 1024} KiB, " +
                           $"peak linear memory {peakMemory / 1024} KiB, end committed {end.TotalCommittedBytes / 1024} KiB, " +
                           $"fragmentation {end.FragmentedBytes / 1024} KiB");
-        GC.KeepAlive(live);
+
+        // Keep every eighth object of the small ones and drop the rest. A sweep leaves them spread over
+        // the blocks; evacuation then copies them together, and the emptied blocks are handed back.
+        var small = new List<byte[]>();
+        for (int i = 0; i < 40_000 * Scale / 8; i++)
+        {
+            var array = new byte[random.Next(16, 400)];
+            array[0] = (byte)array.Length;
+            array[^1] = (byte)(array.Length >> 8);
+            small.Add(array);
+        }
+        Array.Clear(live);
+        GC.Collect();
+        for (int i = 0; i < small.Count; i++)
+        {
+            if (i % 8 != 0)
+                small[i] = null!;
+        }
+        GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: false);
+        GCMemoryInfo spread = GC.GetGCMemoryInfo(GCKind.FullBlocking);
+        GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: true);
+        GCMemoryInfo packed = GC.GetGCMemoryInfo(GCKind.FullBlocking);
+        Console.WriteLine($"Soak: committed {spread.TotalCommittedBytes / 1024} KiB with every eighth object kept " +
+                          $"(compacted {spread.Compacted}), {packed.TotalCommittedBytes / 1024} KiB after evacuation");
+        Check(!Exact || packed.Compacted, "The compacting collection did not evacuate.");
+        Check(!Exact || spread.Compacted || packed.TotalCommittedBytes + MiB <= spread.TotalCommittedBytes,
+              "Evacuation did not shrink the committed memory.");
+        foreach (byte[]? array in small)
+        {
+            if (array != null)
+                Check(array[0] == (byte)array.Length && array[^1] == (byte)(array.Length >> 8), "Evacuated data corrupted.");
+        }
+        GC.KeepAlive(small);
+    }
+
+    private sealed class MovingFinalizable
+    {
+        public static int Finalized;
+        public int Value;
+        ~MovingFinalizable() => Finalized++;
+    }
+
+    private sealed class Moving
+    {
+        public int Value;
+        public Moving? Peer;
+        public string? Text;
+        public double[]? Doubles;
+        public object? Boxed;
+    }
+
+    private sealed class Tag
+    {
+        public int Value;
+    }
+
+    // Spreads survivors over many blocks, then evacuates them with a compacting collection. Every way to
+    // refer to an object must see the copy: fields, arrays, handles of every type, dependent handles,
+    // the finalization queue, hash codes in the header and 8-byte alignment.
+    private static void TestEvacuation()
+    {
+        const int Count = 16_000;
+        const int Keep = 16;
+        var all = new Moving[Count];
+        for (int i = 0; i < Count; i++)
+        {
+            all[i] = new Moving
+            {
+                Value = i,
+                Text = i % Keep == 0 ? "text" + i : null,
+                Doubles = i % (Keep * 4) == 0 ? new double[] { i, 0.5, i * 2 } : null,
+                Boxed = i % (Keep * 4) == Keep ? (object)(long)i : null,
+            };
+            if (i > 0)
+                all[i].Peer = all[i - 1];
+        }
+        GC.Collect();
+
+        var kept = new Moving[Count / Keep];
+        var hashes = new int[kept.Length];
+        for (int i = 0; i < kept.Length; i++)
+        {
+            kept[i] = all[i * Keep];
+            kept[i].Peer = i > 0 ? kept[i - 1] : null;
+            hashes[i] = RuntimeHelpers.GetHashCode(kept[i]);
+        }
+        var normal = GCHandle.Alloc(kept[1]);
+        var weak = GCHandle.Alloc(kept[2], GCHandleType.Weak);
+        var weakLong = GCHandle.Alloc(kept[3], GCHandleType.WeakTrackResurrection);
+        var weakReference = new WeakReference<Moving>(kept[4]);
+        var table = new ConditionalWeakTable<Moving, Tag>();
+        for (int i = 0; i < kept.Length; i += 3)
+            table.Add(kept[i], new Tag { Value = i });
+        var dependent = new DependentHandle(kept[5], new Tag { Value = 5 });
+        var finalizable = new MovingFinalizable[kept.Length / 4];
+        for (int i = 0; i < finalizable.Length; i++)
+            finalizable[i] = new MovingFinalizable { Value = i };
+        int finalizedBefore = MovingFinalizable.Finalized;
+        Array.Clear(all);
+
+        GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: false);
+        GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: true);
+        Check(!Exact || GC.GetGCMemoryInfo(GCKind.FullBlocking).Compacted, "Nothing was evacuated.");
+
+        for (int i = 0; i < kept.Length; i++)
+        {
+            Moving item = kept[i];
+            Check(item.Value == i * Keep, "A moved object lost its fields.");
+            Check(item.Peer == (i > 0 ? kept[i - 1] : null), "A reference between moved objects is stale.");
+            Check(RuntimeHelpers.GetHashCode(item) == hashes[i], "A hash code changed when its object moved.");
+            Check(item.Text == null || item.Text == "text" + item.Value, "A moved string is corrupted.");
+            if (item.Doubles != null)
+            {
+                Check(item.Doubles[0] == item.Value && item.Doubles[2] == item.Value * 2, "A moved double array is corrupted.");
+                fixed (double* d = item.Doubles)
+                    Check(((nint)d & 7) == 0, "A moved double array lost its 8-byte alignment.");
+            }
+            if (item.Boxed != null)
+            {
+                Check((long)item.Boxed == item.Value, "A moved boxed long is corrupted.");
+                Check(((nint)Unsafe.AsPointer(ref Unsafe.Unbox<long>(item.Boxed)) & 7) == 0, "A moved boxed long is misaligned.");
+            }
+            Check(table.TryGetValue(item, out Tag? tag) == (i % 3 == 0) && (tag == null || tag.Value == i),
+                  "A conditional weak table lost a moved key.");
+        }
+        Check(normal.Target == kept[1] && weak.Target == kept[2] && weakLong.Target == kept[3], "A handle is stale.");
+        Check(weakReference.TryGetTarget(out Moving? target) && target == kept[4], "A weak reference is stale.");
+        Check(dependent.Target == kept[5] && ((Tag)dependent.Dependent!).Value == 5, "A dependent handle is stale.");
+
+        // Moved finalizable objects stay registered: they are finalized once they die.
+        for (int i = 0; i < finalizable.Length; i++)
+            Check(finalizable[i].Value == i, "A finalizable object is corrupted.");
+        Array.Clear(finalizable);
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        Check(!Exact || MovingFinalizable.Finalized - finalizedBefore == kept.Length / 4, "Moved objects were not finalized.");
+
+        normal.Free();
+        weak.Free();
+        weakLong.Free();
+        dependent.Dispose();
+        GC.KeepAlive(kept);
+    }
+
+    // Objects that a pinned handle, a fixed statement, a ref local or a span refer to stay where they are,
+    // even in a block that would otherwise be evacuated.
+    private static void TestEvacuationPins()
+    {
+        const int Count = 8000;
+        var all = new int[Count][];
+        for (int i = 0; i < Count; i++)
+            all[i] = new int[] { i, i + 1, i + 2, i + 3 };
+        GC.Collect();
+        var kept = new int[Count / 16][];
+        for (int i = 0; i < kept.Length; i++)
+            kept[i] = all[i * 16];
+        Array.Clear(all);
+        GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: false);
+
+        GCHandle pin = GCHandle.Alloc(kept[10], GCHandleType.Pinned);
+        nint pinned = pin.AddrOfPinnedObject();
+        ref int element = ref kept[20][2];
+        Span<int> span = kept[30];
+        fixed (int* f = kept[40])
+        {
+            nint fixedAddress = (nint)f;
+            GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: true);
+            Check(pin.AddrOfPinnedObject() == pinned, "A pinned object moved.");
+            fixed (int* again = kept[40])
+                Check((nint)again == fixedAddress, "A fixed array moved.");
+            element = -1;
+            Check(kept[20][2] == -1, "A ref local no longer refers to its array.");
+            span[3] = -2;
+            Check(kept[30][3] == -2, "A span no longer refers to its array.");
+        }
+        for (int i = 0; i < kept.Length; i++)
+        {
+            int v = i * 16;
+            Check(kept[i][0] == v && kept[i][1] == v + 1, "An array is corrupted after evacuation.");
+        }
+        pin.Free();
     }
 }

@@ -1,6 +1,6 @@
 # Experimental NativeAOT Wasm collector
 
-Single-threaded wasm32 apps use the workstation GC by default. This directory holds an experimental nonmoving, generational mark-and-sweep collector for them. It is not part of the runtime library, so apps that don't ask for it don't contain any of its code.
+Single-threaded wasm32 apps use the workstation GC by default. This directory holds an experimental generational mark-and-sweep collector for them, which moves objects only to undo fragmentation. It is not part of the runtime library, so apps that don't ask for it don't contain any of its code.
 
 ## Using it
 
@@ -30,7 +30,7 @@ bool active = GC.GetConfigurationVariables().TryGetValue("WasmMarkSweep", out va
 * Allocation contexts come from free runs of a block. A context grows by up to 24 KiB at a time inside its run through the allocation slow path. When the next object doesn't fit, the rest of the run goes back to the free lists, or counts as unusable if it is shorter than 512 bytes.
 * A flat directory maps each 32 KiB interval of linear memory to the block containing its last byte. The conservative scan of the shadow stack uses it, together with a lazily built index of object starts, to find the object an address points into. Addresses of free space, block headers and freed blocks are ignored.
 * Sweep merges adjacent holes and sorts free runs into size classes within each block. Global lists link blocks with space in each class. A new context takes a hole of the object's own size class if there is one, then the smallest class of holes of at least 2 KiB, and empty blocks last. Taking the largest holes first would leave no room for medium objects such as `StringBuilder` chunks, and each of them would add a block whose free rest spreads long-lived objects over ever more blocks.
-* [Root scanning](wasmgcscan.inl) uses the runtime's stack, handle and finalizer interfaces. The marker follows one edge directly and records other pending work in the block's live bitmap, so it needs no traversal stack. Objects keep their addresses through every collection.
+* [Root scanning](wasmgcscan.inl) uses the runtime's stack, handle and finalizer interfaces. The marker follows one edge directly and records other pending work in the block's live bitmap, so it needs no traversal stack. Objects only move when a full collection evacuates a sparse block (see below).
 * Reference arrays of at least 1 KiB are traced one run of equal references at a time. The [scans](wasmgcslots.inl) compare two wasm32 pointers per 64-bit load, or four per 128-bit load in `libWasmGCSimd.o`.
 
 ### Generations
@@ -44,15 +44,26 @@ bool active = GC.GetConfigurationVariables().TryGetValue("WasmMarkSweep", out va
 
 ### Memory and fragmentation
 
-The collector never moves objects. This has the following consequences:
+Sweeping never moves objects. This has the following consequences:
 
 * Linear memory never shrinks; WebAssembly has no way to return it. The C allocator reuses freed memory for later blocks and for other native allocations.
 * After a collection the collector keeps empty blocks worth up to 1.125 times the allocation budget (3 to 5 MiB, or the live size when that is bigger) for the next allocations, and hands the rest back to the C allocator. When an object with its own allocation still finds no memory after that, a full collection hands back every empty block before the allocation is retried.
-* Fragmentation is bounded only by reuse: a hole can only take objects that fit into it. A block with a single live object stays allocated. Each object with its own allocation takes at least 32 KiB plus the C allocator's overhead.
-* A cache that replaces entries at random leaves live objects in most blocks, so their free space stays fragmented. In the `api` workload of [gc-bench](../../../../eng/pipelines/runtimelab/gc-bench) about 8 MiB of the 11 MiB heap is free space between live objects, but the hole order above keeps the linear memory at 18 MiB, below the 19 MiB of the workstation collector ([#266](https://github.com/GerardSmit/runtimelab/issues/266)).
+* Without evacuation, fragmentation is bounded only by reuse: a hole can only take objects that fit into it, and a block with a single live object stays allocated. Each object with its own allocation takes at least 32 KiB plus the C allocator's overhead, and such objects never move.
 * The directory and the card table grow with the highest block address and don't shrink. The card table is at most 4 MiB.
 
-The fragmentation soak in [WasmGCMarkSweepTests](../../../tests/nativeaot/SmokeTests/HelloWasm/WasmGCMarkSweepTests.cs) keeps a changing set of mixed-size objects alive and checks that committed memory and linear memory stay within a multiple of the live data; it prints the peak and final numbers.
+#### Evacuation
+
+[Evacuation](wasmgcevacuate.inl) undoes fragmentation in the way of Immix. A full collection evacuates when the free space in old, partly used blocks (as of their last sweep) is at least 1 MiB and at least `GCWasmEvacuatePercent` (default 25) percent of the committed memory, and always on a compacting or aggressive `GC.Collect` or a failed large allocation.
+
+* The sparsest old blocks become candidates: at most half of each is live (seven eighths for an explicit request), and their live data must fit into three quarters of the free space of the other blocks. Blocks with an explicitly pinned allocation, objects with an allocation of their own and blocks allocated in since the last collection never move.
+* Before marking, the pinning roots are scanned once more: the shadow stack (which is scanned conservatively, so every stack root pins its object), pinned and async-pinned handles. A candidate that one of them points into is dropped.
+* When the marker reaches an object in a candidate, it copies the object, including its sync word with the hash code, into a hole of another block, fullest blocks first: objects of up to 512 bytes into holes shorter than 2 KiB, others into larger holes and empty blocks. It keeps the object's age and 8-byte alignment. The old copy keeps its type and length and holds the new address in its sync word, and a bit in the block's old-start map, unused during a full collection, marks it as moved. The marker updates every slot it traces, as well as exact roots, strong and pinned handles and the finalization queue entries it scans. An object that finds no room stays and keeps its block.
+* After the mark, a relocation pass over the handle table updates the handles it did not trace (weak, dependent and weak interior pointer handles), and the finalization queue is updated. The candidates are then swept like any other block, and those left empty are kept or freed.
+* Nursery collections never move objects, so their pauses don't change. `GC.GetGCMemoryInfo().Compacted` reports whether a full collection moved anything.
+* `GCWasmEvacuate=0` (`DOTNET_GCWasmEvacuate` or the `System.GC.WasmEvacuate` runtime option) turns evacuation off, and `2` evacuates in every full collection. Like the other GC settings, environment values are hexadecimal.
+* TODO-LLVM: frame-sliced marking ([#256](https://github.com/GerardSmit/runtimelab/pull/256)) must not evacuate, since the mutator runs between its slices.
+
+The fragmentation soak in [WasmGCMarkSweepTests](../../../tests/nativeaot/SmokeTests/HelloWasm/WasmGCMarkSweepTests.cs) keeps a changing set of mixed-size objects alive and checks that committed memory and linear memory stay within a multiple of the live data, then keeps every eighth small object and checks that evacuation hands back the emptied blocks. `TestEvacuation` and `TestEvacuationPins` check fields, handles of every type, conditional weak tables, finalization, hash codes, alignment, pinned handles, `fixed`, `ref` locals and spans across a move.
 
 ### No-GC regions
 
@@ -63,7 +74,7 @@ The fragmentation soak in [WasmGCMarkSweepTests](../../../tests/nativeaot/SmokeT
 This is an experimental, single-mutator, stop-the-world collector. All heap state, including the directory and card-table resizing, assumes one mutator.
 
 * `RegisterForFullGCNotification` works, but the waits can't block on a single thread. They return at once: `Succeeded` when a full collection is near or has happened, otherwise `Timeout`.
-* `GCSettings.LargeObjectHeapCompactionMode` keeps its value, but objects never move.
+* `GCSettings.LargeObjectHeapCompactionMode` keeps its value, but objects with an allocation of their own never move.
 * `RefreshMemoryLimit` refreshes the physical memory limit. Setting a hard limit at run time is not supported and fails.
 * A callback registered with `GC.RegisterNoGCRegionCallback` runs on the finalizer, as on the workstation heap.
 * TODO-LLVM: diagnostic heap walks report every block as Gen2.
@@ -73,5 +84,5 @@ This is an experimental, single-mutator, stop-the-world collector. All heap stat
 The HelloWasm smoke tests build the collector into these apps:
 
 * [WasmGCTracing](../../../tests/nativeaot/SmokeTests/HelloWasm/WasmGCTracing.cs) covers selection, the card barriers, handles, bitmap boundaries, packed cycles, exact fits, reference runs, interior roots and alignment. `WasmGCTracing.Simd` runs it with the SIMD scans and heap verification.
-* [WasmGCMarkSweepTests](../../../tests/nativeaot/SmokeTests/HelloWasm/WasmGCMarkSweepTests.cs) covers the `GC.Collect` modes, generations, finalization and resurrection, `GetGCMemoryInfo`, pinned handles, large and pinned objects, stale conservative roots, no-GC regions, the API contract and the fragmentation soak. `WasmGCMarkSweepTests.Stress` runs it with GC stress and heap verification.
+* [WasmGCMarkSweepTests](../../../tests/nativeaot/SmokeTests/HelloWasm/WasmGCMarkSweepTests.cs) covers the `GC.Collect` modes, generations, finalization and resurrection, `GetGCMemoryInfo`, pinned handles, large and pinned objects, stale conservative roots, no-GC regions, the API contract and the fragmentation soak. `WasmGCMarkSweepTests.Stress` runs it with GC stress, heap verification and evacuation in every full collection.
 * `WasmGCSegments.MarkSweep` covers startup, no-GC regions and block reuse; `NoGCRegionCallback.MarkSweep` the no-GC region callback; `ExceptionHandlingTests.OutOfMemory.MarkSweep` runs out of linear memory.

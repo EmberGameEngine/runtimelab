@@ -5,7 +5,10 @@ void WasmGCHeap::Promote(Object** slot, ScanContext* sc, uint32_t flags)
 {
     UNREFERENCED_PARAMETER(sc);
     auto* heap = static_cast<WasmGCHeap*>(g_theGCHeap);
-    heap->Mark(*slot, flags);
+    if (heap->m_evacuating)
+        heap->MarkSlot(slot, flags);
+    else
+        heap->Mark(*slot, flags);
 }
 
 void WasmGCHeap::Collect(gc_reason reason, unsigned generation)
@@ -46,6 +49,8 @@ void WasmGCHeap::Collect(gc_reason reason, unsigned generation)
     GCToEEInterface::BeforeGcScanRoots(generation, false, false);
     if (generation < max_generation)
         ScanOlderBlocks();
+    else
+        m_evacuating = StartEvacuation(&sc);
 
     // The handle tables and the finalization queue are aged like on the
     // workstation heap, so a nursery pass only scans entries that can
@@ -76,6 +81,8 @@ void WasmGCHeap::Collect(gc_reason reason, unsigned generation)
 #endif
     GCScan::GcWeakPtrScan(generation, max_generation, &sc);
     GCScan::GcWeakPtrScanBySingleThread(generation, max_generation, &sc);
+    if (m_evacuating)
+        FinishEvacuation(&sc);
 
     GCToEEInterface::DiagWalkSurvivors(this, false);
     GCScan::GcRuntimeStructuresValid(FALSE);

@@ -389,7 +389,8 @@ void WasmGCHeap::GetMemoryInfo(uint64_t* highMemLoadThresholdBytes, uint64_t* to
     *finalizationPendingCount = info.finalizers;
     *index = info.index;
     *generation = info.generation;
-    *isCompaction = *isConcurrent = false;
+    *isCompaction = info.compacted;
+    *isConcurrent = false;
     *pauseTimePct = info.pausePercent;
     memset(genInfoRaw, 0, total_generation_count * 4 * sizeof(uint64_t));
     for (unsigned gen = 0; gen <= max_generation; ++gen)

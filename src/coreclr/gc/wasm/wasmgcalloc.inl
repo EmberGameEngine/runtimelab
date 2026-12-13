@@ -7,6 +7,11 @@ HRESULT WasmGCHeap::Initialize()
     g_num_processors = 1;
     m_available = GCToOSInterface::GetPhysicalMemoryLimit();
     m_started = GetHighPrecisionTimeStamp();
+    int64_t setting;
+    if (GCToEEInterface::GetIntConfigValue("GCWasmEvacuate", "System.GC.WasmEvacuate", &setting))
+        m_evacuateMode = setting <= 0 ? 0 : setting >= 2 ? 2 : 1;
+    if (GCToEEInterface::GetIntConfigValue("GCWasmEvacuatePercent", "System.GC.WasmEvacuatePercent", &setting))
+        m_evacuatePercent = setting <= 0 ? 0 : setting >= 100 ? 100 : (unsigned)setting;
     if (!m_finalize.Initialize() || !NewBlock(0, false))
         return E_OUTOFMEMORY;
 
@@ -361,6 +366,8 @@ Object* WasmGCHeap::FinishAllocation(uint8_t* object, size_t bytes, uint32_t fla
         {
             Small(block)->age.Set(object - block->first, max_generation);
             Small(block)->SetOldStart(block->Index(object));
+            if (flags & GC_ALLOC_PINNED_OBJECT_HEAP)
+                Small(block)->holdsPinned = true;
         }
         m_newOldBytes += bytes;
     }
@@ -559,8 +566,13 @@ bool WasmGCHeap::IsPromoted(Object* obj)
     auto* p = (uint8_t*)obj;
     Block* block = Find(p);
     // Null, frozen and other external objects do not participate in this GC.
-    return !block || Age(block, p) > m_condemned ||
-           (block->dedicated ? block->marked : Small(block)->live.Test(block->Index(p)));
+    if (!block || Age(block, p) > m_condemned)
+        return true;
+    if (block->dedicated)
+        return block->marked;
+    SmallBlock* small = Small(block);
+    size_t index = block->Index(p);
+    return small->live.Test(index) || (small->evacuation && Moved(small, index));
 }
 
 inline void WasmGCHeap::Trace(uint8_t* p, bool pin, Work& next, Block* hint)
@@ -967,6 +979,7 @@ void WasmGCHeap::SweepReused(SmallBlock* block)
             AddHole(block, start, end - start);
     };
     unsigned youngest = max_generation;
+    size_t added = 0;
     for (unsigned i = 0; i < block->reusedCount; ++i)
     {
         uint8_t* cursor = block->first + block->reused[i][0];
@@ -992,6 +1005,7 @@ void WasmGCHeap::SweepReused(SmallBlock* block)
                 size_t bytes = ObjectSize(p);
                 size_t offset = p - block->first;
                 cursor = p + bytes;
+                added += bytes;
                 // Pinned objects allocated straight into Gen2 keep their age.
                 unsigned age = block->age.Get(offset);
                 if (age == 0 && m_deferPromotion)
@@ -1021,6 +1035,8 @@ void WasmGCHeap::SweepReused(SmallBlock* block)
     block->markedCount = 0;
     block->indexed = 0;
     block->denseCount = 0;
+    // Survivors kept in Gen0 are counted again by the next pass.
+    block->liveBytes = (uint16_t)min(Capacity, block->liveBytes + added);
     // The older objects outside the ranges are Gen1 or Gen2.
     block->youngest = (uint8_t)min(youngest, 1u);
     block->oldest = max(block->oldest, block->youngest);
@@ -1098,6 +1114,7 @@ void WasmGCHeap::Sweep()
             block->live = {};
             m_genBytes[max_generation] += block->denseBytes;
             Current().promoted += block->denseBytes;
+            block->liveBytes = block->denseBytes;
             AddHole(block, block->first + block->denseBytes, Capacity - block->denseBytes);
             link = &block->next;
             continue;
@@ -1127,6 +1144,7 @@ void WasmGCHeap::Sweep()
         block->youngest = count ? max_generation : 0;
         uint8_t* cursor = block->first;
         size_t liveBytes = 0;
+        size_t survived = 0;
         unsigned uniformAge = m_deferPromotion ? 0 : min(youngest + 1, (unsigned)max_generation);
         bool dense = true;
         auto visit = [&](size_t index) {
@@ -1142,6 +1160,7 @@ void WasmGCHeap::Sweep()
             size_t bytes = ObjectSize(p);
             size_t offset = p - block->first;
             cursor = p + bytes;
+            survived += bytes;
             if (!mixed)
             {
                 liveBytes += bytes;
@@ -1180,6 +1199,9 @@ void WasmGCHeap::Sweep()
         assert(cursor <= block->end);
         block->denseCount = dense ? (uint16_t)count : 0;
         block->denseBytes = (uint16_t)(cursor - block->first);
+        block->liveBytes = (uint16_t)survived;
+        if (!count)
+            block->holdsPinned = false;
         // Gen0 survivors kept by a deferring pass lie outside any reused
         // range, so the next nursery pass sweeps all of this block.
         block->reusedCount = count && block->youngest == 0 ? ReusedOverflow : 0;

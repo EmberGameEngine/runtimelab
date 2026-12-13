@@ -174,9 +174,15 @@ class WasmGCHeap final : public IGCHeapInternal
     struct SmallBlock : Block
     {
         uint8_t indexed;
+        // EvacuateActive or EvacuateCancelled while a full pass evacuates
+        // this block. Its oldStarts map then marks the moved objects.
+        uint8_t evacuation;
         uint16_t markedCount;
         uint16_t denseCount;
         uint16_t denseBytes;
+        // The bytes of the objects that survived the last sweep. A nursery
+        // sweep only adds its survivors, so this can overestimate.
+        uint16_t liveBytes;
         uint16_t starts[MaxPayload / CardSize];
         // A nursery pass can unlink all holes of a participating block at
         // once, leaving the free lists in untouched old blocks intact.
@@ -193,6 +199,9 @@ class WasmGCHeap final : public IGCHeapInternal
         // when every other object of the block is older, so the sweep
         // rebuilds them alone. ReusedOverflow forces a sweep of the block.
         uint8_t reusedCount;
+        // Set by an explicitly pinned allocation until the block is empty.
+        // Such a block is never evacuated.
+        bool holdsPinned;
         uint16_t reused[MaxReused][2];
 
         void SetOldStart(size_t i) { oldStarts[i / 32] |= 1u << (i % 32); }
@@ -203,6 +212,15 @@ class WasmGCHeap final : public IGCHeapInternal
         assert(!block->dedicated);
         return static_cast<SmallBlock*>(block);
     }
+
+    // An evacuated object keeps its MethodTable and length, so the old copy
+    // stays walkable. Its sync word holds the new address, and a bit in the
+    // block's otherwise unused old-start map marks it as moved.
+    static constexpr uint8_t EvacuateActive = 1;
+    static constexpr uint8_t EvacuateCancelled = 2;
+    static bool Evacuating(Block* block) { return !block->dedicated && Small(block)->evacuation; }
+    static bool Moved(SmallBlock* block, size_t i) { return (block->oldStarts[i / 32] >> (i % 32)) & 1; }
+    static uint8_t*& Forwardee(uint8_t* p) { return ((uint8_t**)p)[-1]; }
 
     static unsigned Age(Block* block, uint8_t* p)
     {
@@ -296,6 +314,7 @@ class WasmGCHeap final : public IGCHeapInternal
         uint64_t load;
         uint64_t pause;
         uint32_t pausePercent;
+        bool compacted;
         size_t before[max_generation + 1];
         size_t after[max_generation + 1];
         size_t beforeFree;
@@ -311,6 +330,33 @@ class WasmGCHeap final : public IGCHeapInternal
     // Set while retrying a failed dedicated allocation: the sweep then hands
     // every empty block back to libc.
     bool m_releaseEmpty = false;
+
+    // Opportunistic evacuation in full passes. GCWasmEvacuate: 0 never,
+    // 1 when the free space trapped in partly used blocks reaches
+    // GCWasmEvacuatePercent of the committed memory (and 1 MiB), 2 in every
+    // full pass. A compacting or aggressive GC.Collect also evacuates.
+    struct EvacuationCursor
+    {
+        size_t block;
+        unsigned bin;
+        unsigned lowBin;
+        unsigned highBin;
+        uint8_t* hole;
+        uint8_t* ptr;
+        uint8_t* end;
+        SmallBlock* owner;
+    };
+    unsigned m_evacuateMode = 1;
+    unsigned m_evacuatePercent = 25;
+    bool m_compactRequested = false;
+    bool m_evacuating = false;
+    bool m_evacuationFull = false;
+    SmallBlock** m_targets = nullptr;
+    size_t m_targetCount = 0;
+    EvacuationCursor m_fine = {};
+    EvacuationCursor m_coarse = {};
+    size_t m_movedBytes = 0;
+    size_t m_movedObjects = 0;
 
     // A no-GC region ends when either budget is exceeded. Its blocks for
     // small objects exist before it starts. Large objects get a malloc
@@ -367,6 +413,17 @@ class WasmGCHeap final : public IGCHeapInternal
     Work TraceSeries(uint8_t* p, size_t bytes);
     void Mark(Object* object, uint32_t flags, Block* hint = nullptr);
     static void Promote(Object** slot, ScanContext* sc, uint32_t flags);
+    bool StartEvacuation(ScanContext* sc);
+    static void KeepPinned(Object** slot, ScanContext* sc, uint32_t flags);
+    bool NextTarget(EvacuationCursor& cursor);
+    uint8_t* EvacuationSpace(EvacuationCursor& cursor, size_t bytes, int parity, SmallBlock*& owner);
+    uint8_t* Evacuate(uint8_t* p, Work& next, Block* block);
+    void TraceSlot(uint8_t** slot, Work& next, Block* hint);
+    void MarkSlot(Object** slot, uint32_t flags);
+    void DrainEvacuating(Work next);
+    uint8_t* NewAddress(uint8_t* value, bool interior);
+    static void Relocate(Object** slot, ScanContext* sc, uint32_t flags);
+    void FinishEvacuation(ScanContext* sc);
     void Collect(gc_reason reason, unsigned generation = max_generation);
     void BeginCollection();
     void ScanOlderBlocks();
@@ -385,9 +442,13 @@ public:
     Object* Alloc(gc_alloc_context* ac, size_t bytes, uint32_t flags) override;
     void FixAllocContext(gc_alloc_context* ac, void*, void*) override;
     void PublishObject(uint8_t*) override {}
-    HRESULT GarbageCollect(int generation, bool, int) override
+    HRESULT GarbageCollect(int generation, bool lowMemory, int mode) override
     {
+        // A compacting or aggressive request evacuates every sparse block
+        // that the free space of the others can take.
+        m_compactRequested = lowMemory || (mode & (collection_compacting | collection_aggressive)) != 0;
         Collect(reason_induced, min((unsigned)generation, (unsigned)max_generation));
+        m_compactRequested = false;
         return S_OK;
     }
     Object* GetContainingObject(void* ptr, bool) override;
@@ -469,7 +530,7 @@ public:
         m_latency = mode;
         return set_pause_mode_success;
     }
-    // Objects never move, so the mode only changes what is reported.
+    // Large objects never move, so the mode only changes what is reported.
     int GetLOHCompactionMode() override { return m_lohCompactionMode; }
     void SetLOHCompactionMode(int mode) override { m_lohCompactionMode = mode; }
     int RefreshMemoryLimit() override;
@@ -492,6 +553,7 @@ public:
     {
         GCConfig::EnumerateConfigurationValues(context, fn);
         fn(context, "WasmMarkSweep", "System.GC.WasmMarkSweep", GCConfigurationType::Boolean, 1);
+        fn(context, "WasmEvacuate", "System.GC.WasmEvacuate", GCConfigurationType::Int64, m_evacuateMode);
     }
 
     Object* NextObj(Object* object) override;
@@ -563,5 +625,6 @@ IGCHeapInternal* CreateGCHeap()
 #include "wasmgcscan.inl"
 
 #include "wasmgcalloc.inl"
+#include "wasmgcevacuate.inl"
 #include "wasmgcapi.inl"
 } // namespace WKS

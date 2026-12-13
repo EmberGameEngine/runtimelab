@@ -16,6 +16,16 @@
     <WasmCloudflareWorkers>true</WasmCloudflareWorkers>
   </PropertyGroup>
 
+  <!-- "-p:GcOptions=GCWasmEvacuate=0+GCgen0size=100000": GC settings compiled into the application
+       (hex values, like the DOTNET_ environment variables), as in gc-bench. -->
+  <PropertyGroup>
+    <_GcOptionList>$([MSBuild]::Unescape($(GcOptions.Replace('+', '%3B'))))</_GcOptionList>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(GcOptions)' != ''">
+    <_GcOption Include="$(_GcOptionList)" />
+    <IlcArg Include="@(_GcOption->'--runtimeopt:%(Identity)')" />
+  </ItemGroup>
+
   <ItemGroup>
     <PackageReference Include="Microsoft.DotNet.ILCompiler.LLVM" Version="$(IlcLlvmPackageVersion)" />
     <PackageReference Include="runtime.$(NETCoreSdkPortableRuntimeIdentifier).Microsoft.DotNet.ILCompiler.LLVM" Version="$(IlcLlvmPackageVersion)" />
