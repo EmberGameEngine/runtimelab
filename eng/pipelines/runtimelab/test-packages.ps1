@@ -2,7 +2,7 @@
 # against them, the same way a user's project consumes them, and runs the results.
 [CmdletBinding(PositionalBinding=$false)]
 param(
-    [ValidateSet("browser","wasi","win")][string]$TargetOS = "browser",
+    [ValidateSet("browser","wasi","win","linux","osx")][string]$TargetOS = "browser",
     [string]$Config = "Release",
     # Defaults to the packages produced by this repository's build.
     [string]$PackagesPath = $null,
@@ -30,7 +30,10 @@ if (!$IlcPackage)
     Write-Error "Microsoft.DotNet.ILCompiler.LLVM package not found in '$PackagesPath'"
 }
 $PackageVersion = $IlcPackage.BaseName.Substring("Microsoft.DotNet.ILCompiler.LLVM.".Length)
-$TargetRid = $TargetOS -eq "win" ? "win-x64" : "$TargetOS-wasm"
+# The native targets are tested on the machine they run on.
+$IsNative = $TargetOS -in "win", "linux", "osx"
+$HostArch = [Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString().ToLowerInvariant()
+$TargetRid = $IsNative ? "$TargetOS-$HostArch" : "$TargetOS-wasm"
 Write-Host "Testing the $TargetRid packages of version $PackageVersion from '$PackagesPath'"
 
 # The applications are built outside of the repository's build infrastructure, with their own package cache,
@@ -110,14 +113,14 @@ function Test-Application([string]$SourceName, [string]$ProjectName, [string]$En
             Write-Error "Publishing '$ProjectName' $($Dehydrated ? 'did not dehydrate' : 'dehydrated') its data"
         }
 
-        if ($TargetOS -eq "win")
+        if ($IsNative)
         {
             # The SDK also restores its own compiler. A successful publish can silently use that one.
             if (!(Get-ChildItem (Join-Path $AppDir 'obj') -Recurse -Filter "$ProjectName.data.bc" -File))
             {
                 Write-Error "Publishing '$ProjectName' did not produce LLVM bitcode"
             }
-            $Output = & (Join-Path $PublishDir "$ProjectName.exe") 2>&1 | ForEach-Object { "$_" }
+            $Output = & (Join-Path $PublishDir ($TargetOS -eq "win" ? "$ProjectName.exe" : $ProjectName)) 2>&1 | ForEach-Object { "$_" }
         }
         elseif ($TargetOS -eq "browser")
         {
@@ -156,25 +159,27 @@ function Test-Application([string]$SourceName, [string]$ProjectName, [string]$En
     }
 }
 
-# WASM has no relative pointers, so only the native targets can dehydrate data.
-$IsNative = $TargetOS -eq "win"
+# Dehydration needs relative pointers, which WASM and Apple x64 do not have.
+$CanDehydrate = $IsNative -and $TargetRid -ne "osx-x64"
 
 if ($Test -eq "runtime-async-test")
 {
-    Test-Application "runtime-async-test" "RuntimeAsyncTest" -Dehydrated $IsNative
+    Test-Application "runtime-async-test" "RuntimeAsyncTest" -Dehydrated $CanDehydrate
 }
 else
 {
-    # Native LLVM targets dehydrate data like regular NativeAOT: on Windows only when the project asks for it, which this one does.
-    Test-Application "smoke-test" "SmokeTest" -Dehydrated $IsNative
+    # Native LLVM targets dehydrate data like regular NativeAOT: by default on Linux and macOS, and on Windows only
+    # when the project asks for it, which this one does.
+    $DehydratedByDefault = $CanDehydrate -and $TargetOS -ne "win"
+    Test-Application "smoke-test" "SmokeTest" -Dehydrated $CanDehydrate
     # The reflection-based JSON resolver with TrimUnusedJsonConverters.
-    Test-Application "smoke-test-json" "SmokeTestJson"
+    Test-Application "smoke-test-json" "SmokeTestJson" -Dehydrated $DehydratedByDefault
     # Server-side rendering of Razor components to HTML (HtmlRenderer), without a web server.
-    Test-Application "smoke-test-ssr" "SsrSmokeTest"
+    Test-Application "smoke-test-ssr" "SsrSmokeTest" -Dehydrated $DehydratedByDefault
     if ($IsNative)
     {
         # Optimizing for size turns on dehydration on Windows.
-        Test-Application "smoke-test-json" "SmokeTestJson" -Dehydrated $true -PublishArgs "-p:OptimizationPreference=Size"
+        Test-Application "smoke-test-json" "SmokeTestJson" -Dehydrated $CanDehydrate -PublishArgs "-p:OptimizationPreference=Size"
     }
     if ($TargetOS -eq "browser")
     {

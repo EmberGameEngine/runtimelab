@@ -25,6 +25,9 @@ internal static class Program
     [DllImport("SmokeTestNative", EntryPoint = "GetCurrentProcessId", ExactSpelling = true)]
     private static extern uint GetProcessId();
 
+    [DllImport("SmokeTestNative", EntryPoint = "getpid", ExactSpelling = true)]
+    private static extern int GetPid();
+
 #if NATIVE_LLVM
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     private delegate int Callback(int value);
@@ -72,6 +75,22 @@ internal static class Program
             Check(GetProcessId() == Environment.ProcessId && GetProcessId() == Environment.ProcessId && resolutions == 1, "lazy P/Invoke");
             Check(System.Globalization.CultureInfo.GetCultureInfo("nl-NL").NumberFormat.NumberDecimalSeparator == ",", "globalization");
         }
+#if NATIVE_LLVM
+        else if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
+        {
+            Check(RuntimeFeature.IsMultithreadingSupported, "native threading");
+            CheckThunkGrowth();
+            int resolutions = 0;
+            NativeLibrary.SetDllImportResolver(typeof(Program).Assembly, (name, _, _) =>
+            {
+                if (name != "SmokeTestNative")
+                    return IntPtr.Zero;
+                resolutions++;
+                return NativeLibrary.Load(OperatingSystem.IsMacOS() ? "/usr/lib/libSystem.B.dylib" : "libc.so.6");
+            });
+            Check(GetPid() == Environment.ProcessId && GetPid() == Environment.ProcessId && resolutions == 1, "lazy P/Invoke");
+        }
+#endif
         else
         {
             Check(!RuntimeFeature.IsMultithreadingSupported, "the single-threaded runtime must report no multithreading");
@@ -103,7 +122,15 @@ internal static class Program
         }
         Check(finallyCount == 2, "exception handling");
 
-        if (!OperatingSystem.IsWindows())
+        if (RuntimeFeature.IsMultithreadingSupported)
+        {
+            bool threadRan = false;
+            Thread thread = new Thread(() => threadRan = true);
+            thread.Start();
+            thread.Join();
+            Check(threadRan, "Thread.Start");
+        }
+        else
         {
             bool threadStartThrew = false;
             try
