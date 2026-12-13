@@ -17,7 +17,7 @@
 #   target-<os>-threads     per target, on Linux: the runtime of a threaded build (WasmEnableThreads), not packaged
 #   runtime-tests-<os>-threads  after target-<os>-threads and host-linux: the threads smoke tests
 #   library-tests-linux     after target and host-linux: the library tests, one job per test project
-#   native-windows          after host-windows: the win-x64 native LLVM runtime packages and smoke tests;
+#   native-windows/-linux   after host-<os>: the x64 native LLVM runtime packages and smoke tests;
 #                           on pull requests only when the native LLVM code changed (see build-id)
 #   publish                 after target, the host jobs and the smoke tests (not the runtime tests);
 #                           for a tag also the GitHub release
@@ -580,6 +580,74 @@ jobs:
           retention-days: 7
 
   # Publishes a small application against the packages, the way a user's project consumes them, and runs it.
+  native-linux:
+    name: linux-x64 native LLVM
+    needs: [build-id, host-linux]
+    if: >-
+      !cancelled() && needs.build-id.outputs.native == 'true' &&
+      (needs.host-linux.result == 'success' || needs.build-id.outputs.host-linux-run != '')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    env:
+      OFFICIAL_BUILD_ID: ${{ needs.build-id.outputs.id }}
+      VERSION_ARG: ${{ needs.build-id.outputs.version-arg }}
+      # The clang that compiles the JIT's bitcode must read LLVM 22 bitcode.
+      IlcLlvmClang: clang-22
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Install Ninja and clang matching the JIT's LLVM bitcode version
+        shell: bash
+        run: |
+          curl -fsSL --retry 3 https://apt.llvm.org/llvm-snapshot.gpg.key | sudo gpg --dearmor -o /usr/share/keyrings/apt-llvm.gpg
+          echo "deb [signed-by=/usr/share/keyrings/apt-llvm.gpg] http://apt.llvm.org/noble/ llvm-toolchain-noble-22 main" | sudo tee /etc/apt/sources.list.d/apt-llvm.list
+          sudo apt-get update -q
+          sudo apt-get install -y -q ninja-build clang-22 lld-22
+          clang-22 --version
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: ilc-linux-x64
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.build-id.outputs.host-linux-run || github.run_id }}
+          path: ${{ runner.temp }}/ilc
+
+      - name: Extract the compiler
+        run: tar -xf "$env:RUNNER_TEMP/ilc/ilc.tar"
+
+      - name: Build and pack the LLVM runtime
+        run: |
+          $versionArgs = @($env:VERSION_ARG | Where-Object { $_ })
+          foreach ($subset in 'libs', 'clr.nativeaotruntime+clr.nativeaotlibs+nativeaot.build', 'nativeaot.packages') {
+            $properties = @("/p:OfficialBuildId=$env:OFFICIAL_BUILD_ID")
+            if ($subset -ne 'libs') { $properties += '/p:NativeAotLlvm=true' }
+            ./build.sh $subset -a x64 -c $env:BUILD_CONFIG @properties @versionArgs
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+
+      - name: Publish and run an application from the native packages
+        run: ./eng/pipelines/runtimelab/test-packages.ps1 -TargetOS linux -Config $env:BUILD_CONFIG
+
+      - name: Test runtime async
+        run: |
+          ./eng/pipelines/runtimelab/test-packages.ps1 -TargetOS linux -Config $env:BUILD_CONFIG -Test runtime-async-test -AppConfig Debug
+          ./eng/pipelines/runtimelab/test-packages.ps1 -TargetOS linux -Config $env:BUILD_CONFIG -Test runtime-async-test -AppConfig Release -GcStress
+
+      - name: Upload the logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: logs-native-linux
+          path: |
+            artifacts/log/**
+            artifacts/naot-llvm-*/**/*.binlog
+          retention-days: 7
+
   smoke-windows:
     name: ${{ matrix.target_os }}-wasm smoke test (win-x64 host)
     needs: [build-id, target, host-windows]
