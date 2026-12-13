@@ -19,7 +19,13 @@ public static unsafe class Program
     public static int Main()
     {
         // The thread pool starts threads for queued work right away up to its minimum, instead of slowly injecting them.
-        ThreadPool.SetMinThreads(16, 16);
+        // Its maximum on the browser is 10 threads unless the machine has more processors, so raise it first.
+        int maxThreads = Math.Max(16, Environment.ProcessorCount);
+        if (!ThreadPool.SetMaxThreads(maxThreads, maxThreads) || !ThreadPool.SetMinThreads(16, 16))
+        {
+            Console.WriteLine("Failed to set the thread pool's thread counts");
+            return 1;
+        }
 
         Run(nameof(ThreadPoolBurst), ThreadPoolBurst);
         Run(nameof(ThreadsBeyondPreloadedWorkers), ThreadsBeyondPreloadedWorkers);
