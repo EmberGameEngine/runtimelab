@@ -167,9 +167,15 @@ The .NET Foundation licenses this file to you under the MIT license.
          cannot query it at run time. -->
     <WasiMaximumMemory Condition="'$(_targetOS)' == 'wasi' and '$(WasiMaximumMemory)' == ''">2147483648</WasiMaximumMemory>
     <!-- The number of workers loaded for threads before Main runs on a threaded browser build: a number, or a JS expression.
-         By default the "pthreadPoolInitialSize" of the dotnet.js config, else room for a thread pool thread per core and
-         the runtime's own threads. -->
-    <WasmPThreadPoolInitialSize Condition="'$(WasmPThreadPoolInitialSize)' == ''">(typeof dotnetInternals=='object'&amp;&amp;dotnetInternals?.[2]?.pthreadPoolInitialSize)||Math.max(globalThis.navigator?.hardwareConcurrency??0,4)+8</WasmPThreadPoolInitialSize>
+         By default the "pthreadPoolInitialSize" of the dotnet.js config, else room for the most threads the thread pool
+         starts and the runtime's own threads (the finalizer, the timer, the gate and the wait thread of the thread pool).
+         The thread pool starts at most its maximum (10 on the browser) or its minimum (a thread per core) threads,
+         whichever is larger. Threads which an app starts itself, and waits for while Main waits, need more. -->
+    <_WasmThreadPoolMinThreads>$(ThreadPoolMinThreads)</_WasmThreadPoolMinThreads>
+    <_WasmThreadPoolMinThreads Condition="'$(_WasmThreadPoolMinThreads)' == ''">globalThis.navigator?.hardwareConcurrency??1</_WasmThreadPoolMinThreads>
+    <_WasmThreadPoolMaxThreads>$(ThreadPoolMaxThreads)</_WasmThreadPoolMaxThreads>
+    <_WasmThreadPoolMaxThreads Condition="'$(_WasmThreadPoolMaxThreads)' == ''">10</_WasmThreadPoolMaxThreads>
+    <WasmPThreadPoolInitialSize Condition="'$(WasmPThreadPoolInitialSize)' == ''">(typeof dotnetInternals=='object'&amp;&amp;dotnetInternals?.[2]?.pthreadPoolInitialSize)||Math.max($(_WasmThreadPoolMinThreads),$(_WasmThreadPoolMaxThreads))+4</WasmPThreadPoolInitialSize>
     <!-- WASM exceptions use the standardized "exnref" instructions (try_table, throw_ref), like upstream. Engines that only
          have the legacy instructions (try, catch, rethrow) need WasmEnableLegacyExceptionHandling. -->
     <WasmEnableLegacyExceptionHandling Condition="'$(WasmEnableLegacyExceptionHandling)' == ''">false</WasmEnableLegacyExceptionHandling>
@@ -768,6 +774,10 @@ The .NET Foundation licenses this file to you under the MIT license.
            synchronous Main starts and waits for need workers that are loaded before it runs. -->
       <!-- Escaped, since MSBuild takes an expression with a "?" or "*" for a wildcard, and drops it when no file matches. -->
       <CustomLinkerArg Include="$([MSBuild]::Escape('&quot;-sPTHREAD_POOL_SIZE=$(WasmPThreadPoolInitialSize)&quot;'))" Condition="'$(WasmEnableThreads)' == 'true'" />
+      <!-- NAOT-LLVM: the pool of workers for Main on the main thread, see the library. -->
+      <CustomLinkerArg Include="--js-library &quot;$(MSBuildThisFileDirectory.Replace('\', '/'))NaotThreads.lib.js&quot;" Condition="'$(WasmEnableThreads)' == 'true'" />
+      <!-- NAOT-LLVM: Emscripten's defaults, and "mainScriptUrlOrBlob", the URL which the workers load the module from. -->
+      <CustomLinkerArg Include="&quot;-sINCOMING_MODULE_JS_API=['ENVIRONMENT','arguments','canvas','dynamicLibraries','elementPointerLock','instantiateWasm','locateFile','monitorRunDependencies','noExitRuntime','noInitialRun','onAbort','onExit','onRuntimeInitialized','postRun','preInit','preRun','print','printErr','setStatus','statusMessage','stderr','stdin','stdout','thisProgram','wasm','websocket','mainScriptUrlOrBlob']&quot;" Condition="'$(WasmEnableThreads)' == 'true'" />
       <!-- The runtime starts its own threads (the finalizer thread) with the default stack size, which is 64 KB. -->
       <CustomLinkerArg Include="-s DEFAULT_PTHREAD_STACK_SIZE=$(IlcWasmStackSize)" Condition="'$(WasmEnableThreads)' == 'true'" />
       <!-- Like a process, the program ends its threads when Main returns, and reports its exit code (Module.onExit). -->

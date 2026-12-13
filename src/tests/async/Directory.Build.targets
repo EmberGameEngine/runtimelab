@@ -9,16 +9,5 @@
   <PropertyGroup Condition="'$(TargetArchitecture)' == 'wasm' and '$(WasmEnableThreads)' != 'true'">
     <DisableProjectBuild Condition="'$(MSBuildProjectName)' != 'cancellation' and '$(MSBuildProjectName)' != '135922'">true</DisableProjectBuild>
   </PropertyGroup>
-  <!-- NAOT-LLVM: the tests block the browser's main thread (Task.Wait) while the thread pool runs their continuations.
-       A new thread only gets a web worker once the main thread returns to its event loop, so the thread pool must not
-       grow past the workers loaded before Main. Cap it, and load a worker for each of its threads and for the
-       runtime's own threads. -->
-  <PropertyGroup Condition="'$(TargetOS)' == 'browser' and '$(WasmEnableThreads)' == 'true'">
-    <WasmPThreadPoolInitialSize>24</WasmPThreadPoolInitialSize>
-  </PropertyGroup>
-  <ItemGroup Condition="'$(TargetOS)' == 'browser' and '$(WasmEnableThreads)' == 'true'">
-    <RuntimeHostConfigurationOption Include="System.Threading.ThreadPool.MinThreads" Value="4" />
-    <RuntimeHostConfigurationOption Include="System.Threading.ThreadPool.MaxThreads" Value="16" />
-  </ItemGroup>
   <Import Project="$([MSBuild]::GetPathOfFileAbove(Directory.Build.targets, $(MSBuildThisFileDirectory)..))" />
 </Project>

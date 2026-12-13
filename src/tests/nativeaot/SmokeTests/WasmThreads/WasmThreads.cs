@@ -29,6 +29,8 @@ public static partial class Program
         Run(nameof(GCWhileOtherThreadSpins), GCWhileOtherThreadSpins);
         Run(nameof(FinalizerThread), FinalizerThread);
         Run(nameof(ThreadPoolTasks), ThreadPoolTasks);
+        Run(nameof(ManyThreadsWhileMainWaits), ManyThreadsWhileMainWaits);
+        Run(nameof(ThreadPoolGrowsWhileMainWaits), ThreadPoolGrowsWhileMainWaits);
         Run(nameof(WarnOnBlockingWait), WarnOnBlockingWait);
         Run(nameof(StackLimitsOnOtherThreads), StackLimitsOnOtherThreads);
         Run(nameof(EnterCooperativeModeWhileCompacting), EnterCooperativeModeWhileCompacting);
@@ -459,6 +461,46 @@ public static partial class Program
             sum += task.Result;
         }
         return sum == 140 && Parallel.For(0, 100, _ => { }).IsCompleted;
+    }
+
+    // More threads than the browser loads workers for, one after the other, while Main waits: a thread which ended gives
+    // its worker back while the main thread waits.
+    private static bool ManyThreadsWhileMainWaits()
+    {
+        int ran = 0;
+        for (int i = 0; i < 64; i++)
+        {
+            var thread = new Thread(() => Interlocked.Increment(ref ran));
+            thread.Start();
+            thread.Join();
+        }
+        return ran == 64;
+    }
+
+    // The thread pool grows to its maximum on the browser while Main waits: each work item waits until all of them run.
+    // The default pool of workers has room for its threads.
+    private static bool ThreadPoolGrowsWhileMainWaits()
+    {
+        const int Count = 10;
+        using var allRunning = new CountdownEvent(Count);
+        var tasks = new Task<bool>[Count];
+        for (int i = 0; i < Count; i++)
+        {
+            tasks[i] = Task.Run(() =>
+            {
+                allRunning.Signal();
+                return allRunning.Wait(TimeSpan.FromMinutes(1));
+            });
+        }
+        Task.WaitAll(tasks);
+        foreach (Task<bool> task in tasks)
+        {
+            if (!task.Result)
+            {
+                return false;
+            }
+        }
+        return true;
     }
 
     [InlineArray(256)]
