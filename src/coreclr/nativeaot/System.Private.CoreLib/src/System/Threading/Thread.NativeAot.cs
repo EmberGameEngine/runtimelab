@@ -378,6 +378,15 @@ namespace System.Threading
                     // Wait until the new thread either dies or reports itself as started
                     while (GetThreadStateBit(ThreadState.Unstarted) && !JoinInternal(0))
                     {
+#if TARGET_BROWSER && FEATURE_WASM_MANAGED_THREADS
+                        // NAOT-LLVM: The browser's main thread creates and loads the web worker of the thread from its
+                        // event loop (WasmJspi.Browser.Threads.cs).
+                        if (WasmJspi.CanSuspend)
+                        {
+                            WasmJspi.YieldToEventLoop();
+                            continue;
+                        }
+#endif
                         Yield();
                     }
 

@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <CLRTestKind>BuildAndRun</CLRTestKind>
+    <CLRTestPriority>0</CLRTestPriority>
+    <CLRTestExitCode>100</CLRTestExitCode>
+    <RequiresProcessIsolation>true</RequiresProcessIsolation>
+    <ReferenceXUnitWrapperGenerator>false</ReferenceXUnitWrapperGenerator>
+    <!-- The waits of the browser's main thread with JSPI on a threaded build. -->
+    <CLRTestTargetUnsupported Condition="'$(TargetOS)' != 'browser' or '$(WasmEnableThreads)' != 'true'">true</CLRTestTargetUnsupported>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- Without JSPI, the test hangs in a browser: Main waits for threads which need more web workers than the two below,
+         and a browser loads them only from the event loop of the main thread. -->
+    <WasmEnableJspi>true</WasmEnableJspi>
+    <WasmPThreadPoolInitialSize>2</WasmPThreadPoolInitialSize>
+    <!-- The callback that JS calls while Main waits. -->
+    <IlcExportUnmanagedEntrypoints>true</IlcExportUnmanagedEntrypoints>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="WasmJspiThreads.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- NodeJS before version 25 has JSPI behind a flag. -->
+    <CustomLinkerArg Include="--pre-js &quot;$(MSBuildThisFileDirectory.Replace('\', '/'))WasmJspiThreads.node.pre.js&quot;" />
+  </ItemGroup>
+</Project>

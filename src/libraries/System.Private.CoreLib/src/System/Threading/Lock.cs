@@ -396,6 +396,10 @@ namespace System.Threading
             else if (_owningThreadId == currentThreadId)
             {
                 Debug.Assert(new State(this).IsLocked);
+#if NATIVEAOT && TARGET_BROWSER
+                // NAOT-LLVM: The lock may be held by a suspended wait of the same thread (WasmJspi.Browser.cs).
+                WasmJspi.ThrowIfLockIsReentered();
+#endif
 
                 uint newRecursionCount = _recursionCount + 1;
                 if (newRecursionCount != 0)

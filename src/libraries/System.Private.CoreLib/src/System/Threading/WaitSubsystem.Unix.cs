@@ -366,6 +366,13 @@ namespace System.Threading
             Debug.Assert(waitableObject != null);
             Debug.Assert(timeoutMilliseconds >= -1);
 
+#if NATIVEAOT && TARGET_BROWSER && FEATURE_WASM_MANAGED_THREADS
+            // NAOT-LLVM: The wait state of the thread may belong to a suspended wait (WasmJspi.Browser.Threads.cs).
+            if (timeoutMilliseconds != 0)
+            {
+                WasmJspi.ThrowIfWaitIsReentered();
+            }
+#endif
             return waitableObject.Wait(Thread.CurrentThread.WaitInfo, timeoutMilliseconds, interruptible);
         }
 
@@ -378,6 +385,10 @@ namespace System.Threading
             Debug.Assert(waitHandles.Length <= WaitHandle.MaxWaitHandles);
             Debug.Assert(timeoutMilliseconds >= -1);
 
+#if NATIVEAOT && TARGET_BROWSER && FEATURE_WASM_MANAGED_THREADS
+            // NAOT-LLVM: The wait state of the thread may belong to a suspended wait (WasmJspi.Browser.Threads.cs).
+            WasmJspi.ThrowIfWaitIsReentered();
+#endif
             ThreadWaitInfo waitInfo = Thread.CurrentThread.WaitInfo;
 
 #if FEATURE_CROSS_PROCESS_MUTEX
@@ -475,6 +486,13 @@ namespace System.Threading
             Debug.Assert(waitableObjectToWaitOn != null);
             Debug.Assert(timeoutMilliseconds >= -1);
 
+#if NATIVEAOT && TARGET_BROWSER && FEATURE_WASM_MANAGED_THREADS
+            // NAOT-LLVM: The wait state of the thread may belong to a suspended wait (WasmJspi.Browser.Threads.cs).
+            if (timeoutMilliseconds != 0)
+            {
+                WasmJspi.ThrowIfWaitIsReentered();
+            }
+#endif
             ThreadWaitInfo waitInfo = Thread.CurrentThread.WaitInfo;
             LockHolder lockHolder = new LockHolder(s_lock);
             try
@@ -510,6 +528,13 @@ namespace System.Threading
 
         public static void Sleep(int timeoutMilliseconds, bool interruptible = true)
         {
+#if NATIVEAOT && TARGET_BROWSER && FEATURE_WASM_MANAGED_THREADS
+            // NAOT-LLVM: The wait state of the thread may belong to a suspended wait (WasmJspi.Browser.Threads.cs).
+            if (timeoutMilliseconds != 0)
+            {
+                WasmJspi.ThrowIfWaitIsReentered();
+            }
+#endif
             ThreadWaitInfo.Sleep(timeoutMilliseconds, interruptible);
         }
 
