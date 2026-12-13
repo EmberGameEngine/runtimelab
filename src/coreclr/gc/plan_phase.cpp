@@ -8145,7 +8145,8 @@ size_t align_lower_good_size_allocation (size_t size)
 size_t gc_heap::approximate_new_allocation()
 {
     dynamic_data* dd0 = dynamic_data_of (0);
-    return max (2*dd_min_size (dd0), ((dd_desired_allocation (dd0)*2)/3));
+    // NAOT-LLVM: see EPHEMERAL_SPACE_MIN_BUDGETS.
+    return max (EPHEMERAL_SPACE_MIN_BUDGETS*dd_min_size (dd0), ((dd_desired_allocation (dd0)*2)/3));
 }
 
 bool gc_heap::check_against_hard_limit (size_t space_required)
@@ -8301,7 +8302,8 @@ BOOL gc_heap::ephemeral_gen_fit_p (gc_tuning_point tp)
 
         for (int j = 1; j <= max_generation-1; j++)
         {
-            gen_min_sizes += 2*dd_min_size (dynamic_data_of(j));
+            // NAOT-LLVM: see EPHEMERAL_SPACE_MIN_BUDGETS.
+            gen_min_sizes += EPHEMERAL_SPACE_MIN_BUDGETS*dd_min_size (dynamic_data_of(j));
         }
 
         eph_size += gen_min_sizes;
@@ -8384,7 +8386,8 @@ BOOL gc_heap::ephemeral_gen_fit_p (gc_tuning_point tp)
         if ((tp == tuning_deciding_condemned_gen) ||
             (tp == tuning_deciding_full_gc))
         {
-            end_space = max (2*dd_min_size (dd), end_space_after_gc());
+            // NAOT-LLVM: see EPHEMERAL_SPACE_MIN_BUDGETS.
+            end_space = max (EPHEMERAL_SPACE_MIN_BUDGETS*dd_min_size (dd), end_space_after_gc());
         }
         else
         {
