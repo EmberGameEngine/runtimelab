@@ -8,10 +8,12 @@
   </PropertyGroup>
 
   <!-- NAOT-LLVM: The other size defaults of a Cloudflare Workers application: no time zone data (a Worker runs in UTC),
-       and the feature switches a Blazor WebAssembly application turns off in Release. An application sets them to
-       turn a feature back on. The large GC segment layout makes the GCs of request handlers shorter, and CPU time is
-       what Workers limit. -->
+       the feature switches a Blazor WebAssembly application turns off in Release, and wasm-opt over the module, which
+       makes the gzip-compressed upload that Cloudflare limits smaller (unless the module keeps its native debug
+       information, which wasm-opt would invalidate). An application sets them to turn a feature back on.
+       The large GC segment layout makes the GCs of request handlers shorter, and CPU time is what Workers limit. -->
   <PropertyGroup Condition="'$(WasmCloudflareWorkers)' == 'true'">
+    <WasmOptimizeModule Condition="'$(WasmOptimizeModule)' == '' and '$(NativeDebugSymbols)' != 'true'">true</WasmOptimizeModule>
     <InvariantTimezone Condition="'$(InvariantTimezone)' == ''">true</InvariantTimezone>
     <WasmGCSegmentLayout Condition="'$(WasmGCSegmentLayout)' == ''">large</WasmGCSegmentLayout>
     <UseSystemResourceKeys Condition="'$(UseSystemResourceKeys)' == ''">true</UseSystemResourceKeys>

@@ -117,6 +117,8 @@ namespace ILCompiler
 
         public bool IsDataDehydrated => (_options & MetadataManagerOptions.DehydrateData) != 0;
 
+        public bool OmitCompositeTypeHashCodes => (_options & MetadataManagerOptions.OmitCompositeTypeHashCodes) != 0; // NAOT-LLVM
+
         internal ObjectNode.ObjectData PrepareForDehydration(DehydratableObjectNode node, ObjectNode.ObjectData hydratedData)
         {
             _dehydratableData.Add((node, hydratedData));
@@ -1437,5 +1439,9 @@ namespace ILCompiler
     public enum MetadataManagerOptions
     {
         DehydrateData = 0x01,
+
+        // NAOT-LLVM: leave the hash codes of composite types (generic instantiations, arrays, pointers, byrefs) out of
+        // their MethodTables; the runtime computes them from the components.
+        OmitCompositeTypeHashCodes = 0x100,
     }
 }

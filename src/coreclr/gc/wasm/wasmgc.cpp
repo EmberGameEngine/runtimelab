@@ -36,10 +36,21 @@ class WasmGCHeap final : public IGCHeapInternal
     static constexpr size_t BitmapWords = MaxPayload / (32 * WordBytes);
     static constexpr size_t MinObject = free_object_base_size;
     static constexpr size_t MinHole = 512;
+    // Refills prefer the smallest holes of at least this size: they keep
+    // larger holes for medium objects without interleaving every new
+    // object with older ones.
+    static constexpr size_t MinRefill = 2048;
     static constexpr size_t BinCount = 14;
+    static constexpr unsigned MaxReused = 32;
+    static constexpr uint8_t ReusedOverflow = MaxReused + 1;
     // NativeAOT's wasm32 write barriers mark one byte per 1 KiB of heap.
     static constexpr size_t CardSize = 1024;
     static constexpr size_t MaxCardBytes = SIZE_MAX / CardSize + 1;
+    // The write barrier sets a card to DirtyCard. While a nursery pass scans
+    // a run of dirty cards, KeptCard marks those still holding a reference
+    // to a Gen0 object.
+    static constexpr uint8_t DirtyCard = 0xFF;
+    static constexpr uint8_t KeptCard = 1;
     static_assert(sizeof(void*) == WordBytes && MinObject == 12);
     static_assert(BlockSize < LARGE_OBJECT_SIZE);
 
@@ -177,6 +188,12 @@ class WasmGCHeap final : public IGCHeapInternal
         // marks these objects live with a word-wise OR instead of walking
         // every object of a block that mixes them with Gen0 objects.
         uint32_t oldStarts[BitmapWords];
+        // The holes reused for allocation since this block was last swept,
+        // as byte offsets from first. Only these can change in a nursery pass
+        // when every other object of the block is older, so the sweep
+        // rebuilds them alone. ReusedOverflow forces a sweep of the block.
+        uint8_t reusedCount;
+        uint16_t reused[MaxReused][2];
 
         void SetOldStart(size_t i) { oldStarts[i / 32] |= 1u << (i % 32); }
     };
@@ -355,7 +372,9 @@ class WasmGCHeap final : public IGCHeapInternal
     void ScanOlderBlocks();
     void ScanDirtyRun(Block* block, uint8_t* start, uint8_t* end);
     void ScanMixedDirtyRun(Block* block, uint8_t* start, uint8_t* end);
+    void KeepCard(uint8_t* slot) { m_cards[(size_t)slot / CardSize] = KeptCard; }
     uint8_t* Locate(Block* block, uint8_t* candidate);
+    void SweepReused(SmallBlock* block);
     void Sweep();
     void EndCollection();
     uint8_t* WalkNext(uint8_t* p);

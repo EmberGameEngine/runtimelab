@@ -122,13 +122,32 @@ The Blazor template with the other options of this page, on a first visit (media
 
 The first three rows and the last two were measured in separate sessions, so compare times within each group.
 
+### Hash codes of composite types
+
+On by default; to opt out:
+
+```xml
+<IlcOmitCompositeTypeHashCodes>false</IlcOmitCompositeTypeHashCodes>
+```
+
+Every type structure (MethodTable) carries a hash code of the type's name, which the runtime uses to look types up. These hash codes are random numbers, so compression can't shrink them. For generic instantiations, arrays, pointers and byrefs, the compiler leaves the hash code out, and the runtime computes it from the hash codes of the components when it is needed. For the Blazor template with the options of this page, this saves 50 KB of the brotli download (3.3%).
+
 ## Cloudflare Workers
 
 ```xml
 <WasmCloudflareWorkers>true</WasmCloudflareWorkers>
 ```
 
-Targets Cloudflare Workers. It turns on invariant globalization, invariant time zones and the feature switches above by default, so an app gets the savings without setting each property. An explicit value in the project file still wins. A Worker compiles its module when it loads, so a smaller module also starts faster. It also sets `WasmGCSegmentLayout` to `large`.
+Targets Cloudflare Workers. It turns on invariant globalization, invariant time zones, the feature switches above and [wasm-opt](#optimize-the-module-with-wasm-opt) by default, so an app gets the savings without setting each property. An explicit value in the project file still wins (wasm-opt stays off when `NativeDebugSymbols=true`). A Worker compiles its module when it loads, so a smaller module also starts faster. It also sets `WasmGCSegmentLayout` to [`large`](#gc-segment-layout).
+
+Cloudflare limits the gzip-compressed size of a Worker. wasm-opt makes the module of a Worker smaller in every form, with stack traces kept:
+
+| Worker (with the defaults of `WasmCloudflareWorkers`) | wasm-opt | Raw | gzip | brotli |
+| --- | --- | --- | --- | --- |
+| HTTP benchmark | no | 2658 KB | 951 KB | 698 KB |
+| HTTP benchmark | yes | 2472 KB (-7.0%) | 913 KB (-4.0%) | 677 KB (-2.9%) |
+| Blazor static SSR (`HtmlRenderer`) | no | 2782 KB | 994 KB | 719 KB |
+| Blazor static SSR (`HtmlRenderer`) | yes | 2594 KB (-6.8%) | 960 KB (-3.4%) | 701 KB (-2.5%) |
 
 Start the runtime in the global scope of the Worker's module (a top-level `await startDotnetOnWorkers(...)`, see `dotnet.workers.js`) rather than in its first request. Cloudflare starts new isolates as the load grows, and each one starts the runtime. In the global scope, that work counts towards the Worker's startup time instead of the CPU time of the first request in the isolate. Call the request handler once there too, so that its code is compiled before the first request. Code that runs in the global scope cannot do I/O or wait on timers, and cannot get cryptographically secure random values.
 
