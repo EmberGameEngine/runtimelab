@@ -12,45 +12,34 @@ $EmscriptenVersion = Get-RepoToolVersion "src/mono/browser/emscripten-version.tx
 New-Item -ItemType Directory -Force -Path $InstallDir
 $InstallDir = (Resolve-Path $InstallDir).Path
 
-Set-Location -Path $InstallDir
+# Provision Emscripten the way the rest of the repository does: from the emsdk and Node.js packages whose
+# versions eng/Version.Details.xml tracks, composed into the shared wasm tool cache (eng/wasm/WasmToolCache.props).
+$RepoRoot = [IO.Path]::GetFullPath("../../..", $PSScriptRoot)
+$BuildScript = $IsWindows ? (Join-Path $RepoRoot "build.cmd") : (Join-Path $RepoRoot "build.sh")
+$env:DOTNET_WASM_TOOL_CACHE_DIR = $InstallDir
+# An existing EMSDK would be used instead of provisioning one (eng/AcquireEmscriptenSdk.targets).
+Remove-Item Env:EMSDK -ErrorAction SilentlyContinue
+& $BuildScript -subset provision.emsdk -os browser
+if ($LastExitCode -ne 0) { Write-Error "Provisioning Emscripten $EmscriptenVersion failed" }
 
-$EmsdkConfig = (Get-ToolsConfig).emsdk
-if ($EmsdkConfig.emscriptenVersion -ne $EmscriptenVersion)
-{
-    Write-Error "tools.json pins emsdk for Emscripten $($EmsdkConfig.emscriptenVersion), but the repository uses $EmscriptenVersion. Update eng/pipelines/runtimelab/tools.json."
-}
-
-if (!(Test-Path emsdk))
-{
-    git init emsdk
-    if ($LastExitCode -ne 0) { Write-Error "Initializing the emsdk repository failed" }
-    git -C emsdk remote add origin https://github.com/emscripten-core/emsdk.git
-    if ($LastExitCode -ne 0) { Write-Error "Adding the emsdk remote failed" }
-}
-
-Set-Location -Path emsdk
-
-if ((git rev-parse HEAD 2>$null) -ne $EmsdkConfig.commit)
-{
-    git fetch --depth 1 origin $EmsdkConfig.commit
-    if ($LastExitCode -ne 0) { Write-Error "Fetching emsdk $($EmsdkConfig.commit) failed" }
-    git checkout FETCH_HEAD
-    if ($LastExitCode -ne 0) { Write-Error "Checking out emsdk $($EmsdkConfig.commit) failed" }
-}
-
-./emsdk install $EmscriptenVersion
-if ($LastExitCode -ne 0) { Write-Error "emsdk install $EmscriptenVersion failed" }
-./emsdk activate $EmscriptenVersion
-if ($LastExitCode -ne 0) { Write-Error "emsdk activate $EmscriptenVersion failed" }
+$Emsdk = Get-ChildItem (Join-Path $InstallDir "emscripten") -Directory -Filter "$EmscriptenVersion-*" -ErrorAction SilentlyContinue |
+    Where-Object { $_.Name -notlike "*.tmp-*" -and (Test-Path "$($_.FullName).complete") } |
+    Select-Object -First 1 -ExpandProperty FullName
+if (!$Emsdk) { Write-Error "Emscripten $EmscriptenVersion not found in '$InstallDir/emscripten'" }
 
 if ($CI)
 {
-    Set-CIVariable "EMSDK" "$InstallDir/emsdk"
+    Set-CIVariable "EMSDK" $Emsdk
 
-    if ($env:EMSDK_PYTHON)
+    $BundledPython = Join-Path $Emsdk "python" "python.exe"
+    if (!$env:EMSDK_PYTHON -and (Test-Path $BundledPython))
+    {
+        # The Python that comes with the Windows packages, as "emsdk_env.cmd" would set it up.
+        Set-CIVariable "EMSDK_PYTHON" $BundledPython
+    }
+    elseif ($env:EMSDK_PYTHON)
     {
         # Workaround for https://github.com/dotnet/runtime/issues/116746
         Set-CIVariable "EMSDK_PYTHON" $env:EMSDK_PYTHON
     }
 }
-
