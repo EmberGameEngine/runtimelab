@@ -837,6 +837,17 @@ jobs:
           run-id: ${{ needs.build-id.outputs.target-run || github.run_id }}
           path: packages
 
+      # The arm64 runners have no Chrome, so the browser tests use the Chromium of Playwright.
+      - name: Install Chromium
+        if: matrix.target_os == 'browser'
+        run: |
+          npx --yes playwright@1.66.0 install --with-deps chromium
+          $Chrome = Get-ChildItem "$HOME/.cache/ms-playwright" -Directory -Filter 'chromium-*' |
+            Get-ChildItem -Recurse -File -Filter chrome | Select-Object -First 1 -ExpandProperty FullName
+          if (!$Chrome) { throw "Chromium not found in '$HOME/.cache/ms-playwright'" }
+          Write-Host "Using Chromium '$Chrome'"
+          "CHROME_PATH=$Chrome" >> $env:GITHUB_ENV
+
       - name: Smoke test the packages
         run: ./eng/pipelines/runtimelab/test-packages.ps1 -TargetOS $env:TARGET_OS -PackagesPath packages
 
