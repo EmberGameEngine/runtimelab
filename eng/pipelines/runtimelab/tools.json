@@ -8,7 +8,7 @@
   },
   "emsdk": {
     "emscriptenVersion": "6.0.2",
-    "commit": "ca38f487f28b7c3c16f8f70cd0e012099ac4b7e2"
+    "commit": "5ae2b4675db7bf3f066f9b2c74f6e45837e2c0dd"
   },
   "sha256": {
     "wasi-sdk-33.0-arm64-linux.tar.gz": "4f98ee738c7abb45c81a94d1461fc53cc569d1cd01498951c8184d841a027844",
