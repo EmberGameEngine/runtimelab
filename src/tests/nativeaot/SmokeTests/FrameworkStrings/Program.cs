@@ -70,6 +70,9 @@ foreach (var name in refNames)
 #if RESOURCE_KEYS
 if (refNames.Length != 0)
     throw new Exception();
+
+// NAOT-LLVM: resource classes outside of the framework, and the ones the project lists in IlcResourceKeys.
+ResourceClasses.Check();
 #endif
 
 return 0;

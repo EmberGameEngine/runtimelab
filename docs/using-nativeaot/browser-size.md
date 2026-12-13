@@ -74,7 +74,7 @@ Removes the data that maps code addresses to method names. Exception stack trace
 
 | Property | What it removes | What the app loses |
 | --- | --- | --- |
-| `UseSystemResourceKeys=true` | framework resource strings | exception messages from the framework become resource keys |
+| `UseSystemResourceKeys=true` | framework resource strings, including the classes generated from `.resx` files in framework assemblies (such as Blazor's routing messages, see below) | exception messages from the framework become resource keys |
 | `EventSourceSupport=false` | EventSource and its event providers | runtime and library tracing |
 | `DebuggerSupport=false` | debugger attributes and display helpers | debugger display text for framework types |
 | `MetricsSupport=false` | `System.Diagnostics.Metrics` support in the libraries | built-in metrics |
@@ -83,6 +83,27 @@ Removes the data that maps code addresses to method names. Exception stack trace
 | `XmlResolverIsNetworkingEnabledByDefault=false` | network access in the default XML resolver | XML documents that load external resources over the network |
 
 Blazor: .NET 11 turns diagnostics on by default. Set `BlazorWebAssemblyDiagnosticsEnabled=false` to turn them off.
+
+#### Resource keys of classes generated from .resx files
+
+`UseSystemResourceKeys` turns the framework's own resource classes (`SR`) into resource keys. Libraries also have classes generated from `.resx` files, with a static `GetResourceString` method and a `ResourceManager` property. Blazor's routing messages are one example. Each such class keeps `ResourceManager`, its readers and the resources in the app. The `IlcResourceKeys` items list the assemblies whose generated classes return resource keys instead:
+
+```xml
+<ItemGroup>
+  <!-- Every generated class of the assemblies the pattern matches; "aspnet" only names the entry. -->
+  <IlcResourceKeys Include="aspnet" Assembly="Microsoft.AspNetCore.*" />
+  <!-- One class of one assembly, and only these keys ("*" at the end matches a prefix). -->
+  <IlcResourceKeys Include="MyApp" Type="MyApp.Resources.Errors" Keys="NotFound;Invalid*" />
+</ItemGroup>
+```
+
+- Without `Assembly`, the item is the assembly name. With `Assembly`, the item only names the entry (so that it can be removed), and `Assembly` is the assembly name, where `*` matches any text.
+- `Type` (optional) is the full name of one class.
+- `Keys` (optional) is a `;`-separated list of keys, where a `*` at the end matches a prefix. Other keys keep their messages, so the class still needs `ResourceManager` and the app doesn't get smaller.
+
+With `UseSystemResourceKeys=true`, the build lists the framework's assemblies by default: the entries `System`, `Microsoft.Extensions` and `Microsoft.AspNetCore`, for `System.*`, `Microsoft.Extensions.*` and `Microsoft.AspNetCore.*`. A project can remove one of them (`<IlcResourceKeys Remove="Microsoft.AspNetCore" />`), or all of them with `<IlcResourceKeysFrameworkDefaults>false</IlcResourceKeysFrameworkDefaults>`. Items the project adds itself apply even without `UseSystemResourceKeys`. The classes of the app keep their messages unless the project lists them, since they may hold the text of its UI.
+
+For the Blazor template, the default list saves 11.5 KB of the brotli download (0.8%). A route template error then has the resource key as its message, for example `TemplateRoute_InvalidLiteral`.
 
 ### Optimize for size
 

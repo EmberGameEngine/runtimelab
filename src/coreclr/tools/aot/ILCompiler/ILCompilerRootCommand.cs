@@ -36,6 +36,9 @@ namespace ILCompiler
             new("--order") { Description = "File that specifies order of symbols within the generated object file" };
         public Option<string[]> SatelliteFilePaths { get; } =
             new("--satellite") { DefaultValueFactory = _ => Array.Empty<string>(), Description = "Satellite assemblies associated with inputs/references" };
+        // NAOT-LLVM
+        public Option<string[]> ResourceKeys { get; } =
+            new("--resourcekeys") { DefaultValueFactory = _ => Array.Empty<string>(), Description = "<assembly>[,<type>[,<keys>]]: generated resource classes that return resource keys instead of messages" };
         public Option<bool> EnableDebugInfo { get; } =
             new("--debug", "-g") { Description = "Emit debugging information" };
         public Option<bool> UseDwarf5 { get; } =
@@ -207,6 +210,7 @@ namespace ILCompiler
             Options.Add(FileLayout);
             Options.Add(OrderFile);
             Options.Add(SatelliteFilePaths);
+            Options.Add(ResourceKeys); // NAOT-LLVM
             Options.Add(EnableDebugInfo);
             Options.Add(UseDwarf5);
             Options.Add(NativeLib);

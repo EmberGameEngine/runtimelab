@@ -16,5 +16,14 @@
 
   <ItemGroup>
     <Compile Include="Program.cs" />
+    <Compile Include="Program.ResourceClass.cs" /> <!-- NAOT-LLVM -->
+  </ItemGroup>
+
+  <!-- NAOT-LLVM: resource classes of the app keep their messages, unless they are listed. -->
+  <ItemGroup>
+    <EmbeddedResource Remove="Strings.resx" />
+    <EmbeddedResource Include="Strings.resx" LogicalName="FrameworkStrings.Strings.resources" />
+    <IlcResourceKeys Include="$(MSBuildProjectName)" Type="KeyedResources" Keys="Exact_Key;Prefix_*" />
+    <IlcResourceKeys Include="AllKeys" Assembly="UseSystemResource*" Type="FrameworkStrings.Resources.AllKeysResources" />
   </ItemGroup>
 </Project>
