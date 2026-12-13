@@ -435,6 +435,10 @@ namespace System.Threading
                         // If we already own the lock, try incrementing recursion level.
                         else if ((oldBits & SBLK_MASK_LOCK_THREADID) == currentThreadID)
                         {
+#if TARGET_BROWSER
+                            // NAOT-LLVM: The lock may be held by a suspended wait of the same thread (WasmJspi.Browser.cs).
+                            WasmJspi.ThrowIfLockIsReentered();
+#endif
                             // try incrementing recursion level, check for overflow
                             int newBits = oldBits + SBLK_LOCK_RECLEVEL_INC;
                             if ((newBits & SBLK_MASK_LOCK_RECLEVEL) != 0)

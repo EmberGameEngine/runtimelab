@@ -30,6 +30,7 @@ public static unsafe class Program
         TestFloatingPoint();
         TestAbiAndStorage();
         TestKernels();
+        TestWidening();
 
         Console.WriteLine(s_failures == 0 ? "WasmSimd: all tests passed" : $"WasmSimd: {s_failures} failure(s)");
         return s_failures == 0 ? 0 : 1;
@@ -362,5 +363,51 @@ public static unsafe class Program
             expectedCount += data[i] == 5 ? 1 : 0;
         }
         Check("CountEqualBytes", CountEqualBytes(data, Opaque((byte)5)) == expectedCount);
+    }
+
+    // The upper elements of "AsVector128Unsafe" are undefined, but masking them off must give zero. LLVM folded a
+    // masked lane of the widened vector to "poison" before the widening was frozen.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static bool MaskedUpperLaneIsZero(Vector3 value)
+    {
+        Vector128<uint> masked = value.AsVector128Unsafe().AsUInt32() & Vector128.Create(~0u, ~0u, ~0u, 0u);
+        return masked.GetElement(3) == 0;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static bool MaskedUpperLanesAreZero(Vector2 value)
+    {
+        Vector128<uint> masked = value.AsVector128Unsafe().AsUInt32() & Vector128.Create(~0u, ~0u, 0u, 0u);
+        return (masked.GetElement(2) | masked.GetElement(3)) == 0;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static bool MaskedEquals(Vector3 left, Vector3 right)
+    {
+        Vector128<float> mask = Vector128.Create(~0u, ~0u, ~0u, 0u).AsSingle();
+        return Vector128.EqualsAll(left.AsVector128Unsafe() & mask, right.AsVector128Unsafe() & mask);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static bool MaskedEquals(Vector2 left, Vector2 right)
+    {
+        Vector128<float> mask = Vector128.Create(~0u, ~0u, 0u, 0u).AsSingle();
+        return Vector128.EqualsAll(left.AsVector128Unsafe() & mask, right.AsVector128Unsafe() & mask);
+    }
+
+    private static void TestWidening()
+    {
+        Vector3 vector3 = Opaque(new Vector3(1, 2, 3));
+        Vector2 vector2 = Opaque(new Vector2(1, 2));
+        Check("Vector3 masked upper lane", MaskedUpperLaneIsZero(vector3));
+        Check("Vector2 masked upper lanes", MaskedUpperLanesAreZero(vector2));
+        Check("Vector3 masked equals", MaskedEquals(vector3, Opaque(new Vector3(1, 2, 3))));
+        Check("Vector3 masked not equals", !MaskedEquals(vector3, Opaque(new Vector3(1, 2, 4))));
+        Check("Vector2 masked equals", MaskedEquals(vector2, Opaque(new Vector2(1, 2))));
+        Check("Vector2 masked not equals", !MaskedEquals(vector2, Opaque(new Vector2(1, 3))));
+
+        // The zeroing conversions.
+        Check("Vector3 AsVector128 upper lane", vector3.AsVector128().AsUInt32().GetElement(3) == 0);
+        Check("Vector2 AsVector128 upper lanes", (vector2.AsVector128().AsUInt32().GetElement(2) | vector2.AsVector128().AsUInt32().GetElement(3)) == 0);
     }
 }

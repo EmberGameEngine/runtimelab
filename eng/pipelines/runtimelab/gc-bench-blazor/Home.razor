@@ -3,3 +3,16 @@
 <PageTitle>Home</PageTitle>
 
 <h1>Hello, Blazor!</h1>
+<p id="startup-gc">@_startupGC</p>
+
+@code {
+    // The GCs and allocations before the first render, read by "measure-in-browser.mjs".
+    private string _startupGC = "";
+
+    protected override void OnInitialized()
+    {
+        _startupGC = $"gc0={GC.CollectionCount(0)} gc1={GC.CollectionCount(1)} gc2={GC.CollectionCount(2)} " +
+            $"allocated_kb={GC.GetTotalAllocatedBytes() / 1024} heap_kb={GC.GetTotalMemory(false) / 1024} " +
+            $"pause_ms={GC.GetTotalPauseDuration().TotalMilliseconds:F1}";
+    }
+}

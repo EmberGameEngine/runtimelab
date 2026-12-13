@@ -412,8 +412,14 @@ HRESULT GCHeap::Initialize()
         pin_seg_size = large_seg_size;
     }
     assert (g_theGCHeap->IsValidSegmentSize (seg_size));
+#ifdef WASM_UOH_SEGMENT_SIZE_VALID
+    // NAOT-LLVM: see WASM_UOH_SEGMENT_SIZE_VALID.
+    assert (g_theGCHeap->IsValidSegmentSize (large_seg_size) || WASM_UOH_SEGMENT_SIZE_VALID (large_seg_size));
+    assert (g_theGCHeap->IsValidSegmentSize (pin_seg_size) || WASM_UOH_SEGMENT_SIZE_VALID (pin_seg_size));
+#else // WASM_UOH_SEGMENT_SIZE_VALID
     assert (g_theGCHeap->IsValidSegmentSize (large_seg_size));
     assert (g_theGCHeap->IsValidSegmentSize (pin_seg_size));
+#endif // WASM_UOH_SEGMENT_SIZE_VALID
 
     dprintf (1, ("%d heaps, soh seg size: %zd mb, loh: %zd mb\n",
         nhp,

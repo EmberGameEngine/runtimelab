@@ -155,7 +155,8 @@ try {
     const start = Date.now();
     await send("Page.navigate", { url }, sessionId);
     await waitFor("the home page", `${textOf("h1")} === 'Hello, Blazor!'`);
-    console.log(`STARTUP ms=${Date.now() - start}`);
+    const startupMs = Date.now() - start;
+    console.log(`STARTUP ms=${startupMs} ${await evaluate(textOf("#startup-gc"))}`);
     await reportMemory("startup");
 
     if (!process.argv.includes("--no-grid")) {

@@ -420,6 +420,10 @@ internal unsafe partial class Program
 
         TestGcStructStoreWithSignificantPadding();
 
+        TestGcStructStoreWithLeadingPadding();
+
+        TestGcStructStoreWithOverlappingReferences();
+
         TestLclVarAddr(new LlvmStruct { i1 = 1, i2 = 2 });
 
         TestJitUseStruct();
@@ -926,6 +930,112 @@ internal unsafe partial class Program
         object obj = new TestNested(new object(), 1, 2, 3, 4, 5, 6);
         JitUse(&obj);
         EndTest(((TestNested)obj).SixInts.Value() == 21);
+    }
+
+    // The first word belongs to no field: it is padding at the start of the LLVM struct.
+    [StructLayout(LayoutKind.Explicit, Size = 12)]
+    private struct LeadingPaddingGcStruct
+    {
+        [FieldOffset(4)]
+        public object Ref;
+        [FieldOffset(8)]
+        public int Value;
+    }
+
+    private struct NestedLeadingPaddingGcStruct
+    {
+        public object Head;
+        public LeadingPaddingGcStruct Inner;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void CopyStruct(ref LeadingPaddingGcStruct destination, ref LeadingPaddingGcStruct source) => destination = source;
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void CopyStruct(ref NestedLeadingPaddingGcStruct destination, ref NestedLeadingPaddingGcStruct source) => destination = source;
+
+    private static void TestGcStructStoreWithLeadingPadding()
+    {
+        StartTest("GC struct store with leading padding");
+
+        object reference = new object();
+        LeadingPaddingGcStruct[] structs = new LeadingPaddingGcStruct[2];
+        structs[0].Ref = reference;
+        structs[0].Value = 42;
+        Unsafe.As<LeadingPaddingGcStruct, int>(ref structs[0]) = 0x1234567;
+        CopyStruct(ref structs[1], ref structs[0]);
+        if (Unsafe.As<LeadingPaddingGcStruct, int>(ref structs[1]) != 0x1234567 || structs[1].Ref != reference || structs[1].Value != 42)
+        {
+            FailTest("Leading padding, reference or integer not copied");
+            return;
+        }
+
+        NestedLeadingPaddingGcStruct[] nested = new NestedLeadingPaddingGcStruct[2];
+        nested[0].Head = reference;
+        nested[0].Inner.Ref = reference;
+        nested[0].Inner.Value = 43;
+        Unsafe.As<LeadingPaddingGcStruct, int>(ref nested[0].Inner) = 0x7654321;
+        CopyStruct(ref nested[1], ref nested[0]);
+        EndTest(Unsafe.As<LeadingPaddingGcStruct, int>(ref nested[1].Inner) == 0x7654321 && nested[1].Head == reference &&
+            nested[1].Inner.Ref == reference && nested[1].Inner.Value == 43);
+    }
+
+    private struct RefPair
+    {
+        public object First;
+        public object Second;
+    }
+
+    // "Second" overlaps "Second" of "Low" and "Low" is the largest field at offset 0, so "High.Second" (offset 8 on
+    // wasm32) is not part of any field of the LLVM struct.
+    [StructLayout(LayoutKind.Explicit)]
+    private struct OverlappingRefPairs
+    {
+        [FieldOffset(0)]
+        public RefPair Low;
+        [FieldOffset(4)]
+        public RefPair High;
+    }
+
+    private sealed class BoxedValue(int value)
+    {
+        public int Value = value;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void CopyStruct(ref OverlappingRefPairs destination, ref OverlappingRefPairs source) => destination = source;
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void StoreFreshOverlappingRefPairs(OverlappingRefPairs[] destination)
+    {
+        OverlappingRefPairs source = default;
+        source.High.Second = new BoxedValue(1234);
+        CopyStruct(ref destination[0], ref source);
+    }
+
+    private static void TestGcStructStoreWithOverlappingReferences()
+    {
+        StartTest("GC struct store with overlapping references");
+
+        // A large array is allocated in gen2 (the GC does not always promote a small one).
+        OverlappingRefPairs[] structs = new OverlappingRefPairs[10000];
+        if (GC.GetGeneration(structs) != GC.MaxGeneration)
+        {
+            FailTest("The array is not in gen2");
+            return;
+        }
+
+        // Without a write barrier for "High.Second", a gen0 GC does not see the array's reference to the new object,
+        // frees it, and the allocations after it reuse its memory.
+        StoreFreshOverlappingRefPairs(structs);
+        GC.Collect(0);
+        for (int i = 0; i < 1000; i++)
+        {
+            GC.KeepAlive(new BoxedValue(i));
+        }
+        GC.Collect(0);
+
+        EndTest(structs[0].High.Second is BoxedValue { Value: 1234 });
     }
 
     struct LlvmStruct

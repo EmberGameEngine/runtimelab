@@ -3,23 +3,31 @@
 
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.InteropServices;
+#if !FEATURE_WASM_MANAGED_THREADS
 using System.Threading.Tasks;
+#endif
 
 namespace System.Threading
 {
-    // Blocking waits on the single-threaded browser runtime, with WebAssembly JavaScript Promise Integration (JSPI).
-    // A wait suspends the WebAssembly stack and returns to the browser's event loop until the next turn, which runs
-    // the timers, the thread pool work items and the promise callbacks that complete the awaited task. Without JSPI
-    // ("WasmEnableJspi"), a blocking wait on an incomplete task throws, as there is no other thread to complete it.
+    // Blocking waits on the browser's main thread, with WebAssembly JavaScript Promise Integration (JSPI). A wait
+    // suspends the WebAssembly stack and returns to the browser's event loop, which runs what completes the wait.
+    //
+    // On the single-threaded runtime, a wait gives turns of the event loop, which runs the timers, the thread pool work
+    // items and the promise callbacks that complete the awaited task. Without JSPI ("WasmEnableJspi"), a blocking wait
+    // on an incomplete task throws, as there is no other thread to complete it.
+    //
+    // On the multithreaded runtime, see WasmJspi.Browser.Threads.cs.
     //
     // While the stack is suspended, the event loop calls into the runtime on top of it. Those calls return before the
     // suspended stack resumes, but they may not wait themselves: a second suspended stack would resume in the wrong
-    // order, so a nested wait throws.
+    // order, so a nested wait throws. They also may not enter a lock that the thread owns already, which the suspended
+    // code may hold.
     internal static partial class WasmJspi
     {
         [FeatureSwitchDefinition("System.Threading.WasmJspi.IsSupported")]
         internal static bool IsSupported => AppContext.TryGetSwitch("System.Threading.WasmJspi.IsSupported", out bool isSupported) && isSupported;
 
+#if !FEATURE_WASM_MANAGED_THREADS
         private static bool s_waiting;
 
         // Waits for the task by giving turns of the event loop; returns false when the timeout elapses first.
@@ -52,9 +60,23 @@ namespace System.Threading
             }
         }
 
+        // Called when the current thread enters a lock that it owns already.
+        internal static void ThrowIfLockIsReentered()
+        {
+            if (IsSupported && s_waiting)
+            {
+                throw new LockRecursionException(LockReenteredMessage);
+            }
+        }
+#endif
+
+        // Code that the event loop runs while the stack is suspended runs on the same thread, so it would enter a lock
+        // that the suspended code holds as a recursive acquisition, which breaks the mutual exclusion.
+        private const string LockReenteredMessage = "A lock cannot be entered recursively on the browser's main thread while it waits for the event loop, since the waiting code may hold it.";
+
         // An asynchronous import of the JS library linked with "WasmEnableJspi" ("NaotJspi.lib.js"), which JSPI
         // suspends on until the promise it returns settles.
         [LibraryImport("*", EntryPoint = "NaotJspi_YieldToEventLoop")]
-        private static partial void YieldToEventLoop();
+        internal static partial void YieldToEventLoop();
     }
 }

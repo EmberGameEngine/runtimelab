@@ -49,6 +49,28 @@ internal static class Program
         callbackDone.Task.Wait();
         Check(nestedThrew, "a nested blocking wait must throw");
 
+        // Such a callback runs on the same thread as Main, so entering a lock that Main holds while it waits would
+        // succeed as a recursive acquisition.
+        object gate = new();
+        bool lockThrew = false;
+        lock (gate)
+        {
+            Task.Delay(10).ContinueWith(_ =>
+            {
+                try
+                {
+                    lock (gate)
+                    {
+                    }
+                }
+                catch (LockRecursionException)
+                {
+                    lockThrew = true;
+                }
+            }, TaskContinuationOptions.ExecuteSynchronously).Wait();
+        }
+        Check(lockThrew, "entering a lock that the waiting Main holds must throw");
+
         Console.WriteLine("PASSED");
         return Pass;
     }

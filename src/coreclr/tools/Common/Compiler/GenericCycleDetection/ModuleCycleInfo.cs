@@ -47,7 +47,27 @@ namespace ILCompiler
             protected override int GetKeyHashCode(EcmaModule key) => key.GetHashCode();
             protected override int GetValueHashCode(ModuleCycleInfo value) => value.Module.GetHashCode();
 
+            // NAOT-LLVM: LockFreeReaderHashtable may call CreateValueFromKey on several threads at once for the same key and
+            // keeps one of the results. Building the cycle info walks every generic type and method of a whole module, so
+            // concurrent scanner threads used to all do that at the same time (see issue #243: a NullReferenceException in
+            // the module walk of a multithreaded scan). Build each module only once, and let the other threads wait for it.
+            private readonly object _createLock = new object();
+            private readonly Dictionary<EcmaModule, ModuleCycleInfo> _created = new Dictionary<EcmaModule, ModuleCycleInfo>();
+
             protected override ModuleCycleInfo CreateValueFromKey(EcmaModule key)
+            {
+                lock (_createLock)
+                {
+                    if (!_created.TryGetValue(key, out ModuleCycleInfo info))
+                    {
+                        info = BuildCycleInfo(key);
+                        _created.Add(key, info);
+                    }
+                    return info;
+                }
+            }
+
+            private static ModuleCycleInfo BuildCycleInfo(EcmaModule key)
             {
                 GraphBuilder gb = new GraphBuilder(key);
                 Graph<EcmaGenericParameter> graph = gb.Graph;
