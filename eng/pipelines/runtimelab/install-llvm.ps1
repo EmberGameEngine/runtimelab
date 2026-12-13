@@ -31,7 +31,8 @@ if (!$Arch)
     $Arch = [Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture.ToString().ToLowerInvariant()
 }
 
-$LlvmProjectTag = "llvmorg-22.1.8"
+$LlvmConfig = (Get-ToolsConfig).llvm
+$LlvmProjectTag = $LlvmConfig.tag
 if ($NoClone)
 {
     if (!(Test-Path $Path))
@@ -51,6 +52,16 @@ else
 {
     $DepthOption = if ($CI) {"--depth","1"} else {}
     git clone https://github.com/llvm/llvm-project $Path --branch $LlvmProjectTag $DepthOption
+    if ($LastExitCode -ne 0)
+    {
+        Write-Error "git clone failed"
+    }
+}
+
+$LlvmHead = git -C $Path rev-parse HEAD
+if ($LlvmHead -ne $LlvmConfig.commit)
+{
+    Write-Error "$Path is at $LlvmHead, expected $($LlvmConfig.commit) ($LlvmProjectTag). Update tools.json if the LLVM version changed."
 }
 
 # Pick the CMake generator matching the newest installed Visual Studio (2026 or 2022).
