@@ -15,13 +15,15 @@ Copyright (c) .NET Foundation. All rights reserved.
   </PropertyGroup>
 
   <!-- NAOT-LLVM: assemblies whose classes generated from .resx files return resource keys instead of messages
-       (the "resourcekeys" option of ILC). The item is an assembly name, with "*" wildcards (written %2A in Include, which
-       MSBuild would otherwise expand as a file pattern); the optional "Type" metadata
+       (the "resourcekeys" option of ILC). The item is the assembly name, or, with the "Assembly" metadata, only a name
+       for the entry and "Assembly" the assembly name pattern ("*" matches any text). The optional "Type" metadata
        limits it to one class (its full name), and the optional "Keys" metadata to those keys (";"-separated, with
        "*" suffix wildcards). The framework's assemblies are listed here, before the project, so that a project
        can Remove them; they only apply with UseSystemResourceKeys=true, unless IlcResourceKeysFrameworkDefaults
        is false. The project's own items always apply. -->
   <ItemGroup>
-    <IlcResourceKeys Include="System.%2A;Microsoft.Extensions.%2A;Microsoft.AspNetCore.%2A" FrameworkDefault="true" />
+    <IlcResourceKeys Include="System" Assembly="System.*" FrameworkDefault="true" />
+    <IlcResourceKeys Include="Microsoft.Extensions" Assembly="Microsoft.Extensions.*" FrameworkDefault="true" />
+    <IlcResourceKeys Include="Microsoft.AspNetCore" Assembly="Microsoft.AspNetCore.*" FrameworkDefault="true" />
   </ItemGroup>
 </Project>

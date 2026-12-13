@@ -90,18 +90,18 @@ Blazor: .NET 11 turns diagnostics on by default. Set `BlazorWebAssemblyDiagnosti
 
 ```xml
 <ItemGroup>
-  <!-- Every generated class of the assemblies (MSBuild would expand a literal "*" as a file pattern, so write %2A). -->
-  <IlcResourceKeys Include="Microsoft.AspNetCore.%2A" />
-  <!-- One class, and only these keys ("*" at the end matches a prefix). -->
+  <!-- Every generated class of the assemblies the pattern matches; "aspnet" only names the entry. -->
+  <IlcResourceKeys Include="aspnet" Assembly="Microsoft.AspNetCore.*" />
+  <!-- One class of one assembly, and only these keys ("*" at the end matches a prefix). -->
   <IlcResourceKeys Include="MyApp" Type="MyApp.Resources.Errors" Keys="NotFound;Invalid*" />
 </ItemGroup>
 ```
 
-- The item is an assembly name. `*` (written `%2A`) matches any text.
+- Without `Assembly`, the item is the assembly name. With `Assembly`, the item only names the entry (so that it can be removed), and `Assembly` is the assembly name, where `*` matches any text.
 - `Type` (optional) is the full name of one class.
 - `Keys` (optional) is a `;`-separated list of keys, where a `*` at the end matches a prefix. Other keys keep their messages, so the class still needs `ResourceManager` and the app doesn't get smaller.
 
-With `UseSystemResourceKeys=true`, the build lists the framework's assemblies (`System.*`, `Microsoft.Extensions.*`, `Microsoft.AspNetCore.*`) by default. A project can remove one of them (`<IlcResourceKeys Remove="Microsoft.AspNetCore.%2A" />`), or all of them with `<IlcResourceKeysFrameworkDefaults>false</IlcResourceKeysFrameworkDefaults>`. Items the project adds itself apply even without `UseSystemResourceKeys`. The classes of the app keep their messages unless the project lists them, since they may hold the text of its UI.
+With `UseSystemResourceKeys=true`, the build lists the framework's assemblies by default: the entries `System`, `Microsoft.Extensions` and `Microsoft.AspNetCore`, for `System.*`, `Microsoft.Extensions.*` and `Microsoft.AspNetCore.*`. A project can remove one of them (`<IlcResourceKeys Remove="Microsoft.AspNetCore" />`), or all of them with `<IlcResourceKeysFrameworkDefaults>false</IlcResourceKeysFrameworkDefaults>`. Items the project adds itself apply even without `UseSystemResourceKeys`. The classes of the app keep their messages unless the project lists them, since they may hold the text of its UI.
 
 For the Blazor template, the default list saves 11.5 KB of the brotli download (0.8%). A route template error then has the resource key as its message, for example `TemplateRoute_InvalidLiteral`.
 

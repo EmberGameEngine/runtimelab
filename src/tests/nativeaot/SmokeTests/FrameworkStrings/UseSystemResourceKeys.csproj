@@ -24,6 +24,6 @@
     <EmbeddedResource Remove="Strings.resx" />
     <EmbeddedResource Include="Strings.resx" LogicalName="FrameworkStrings.Strings.resources" />
     <IlcResourceKeys Include="$(MSBuildProjectName)" Type="KeyedResources" Keys="Exact_Key;Prefix_*" />
-    <IlcResourceKeys Include="UseSystemResource%2A" Type="FrameworkStrings.Resources.AllKeysResources" />
+    <IlcResourceKeys Include="AllKeys" Assembly="UseSystemResource*" Type="FrameworkStrings.Resources.AllKeysResources" />
   </ItemGroup>
 </Project>
