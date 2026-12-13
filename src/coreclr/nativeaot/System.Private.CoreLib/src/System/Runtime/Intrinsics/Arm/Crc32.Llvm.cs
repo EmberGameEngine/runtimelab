@@ -25,11 +25,11 @@ namespace System.Runtime.Intrinsics.Arm
         public static uint ComputeCrc32(uint crc, byte data) => Compute(crc, data, sizeof(byte), false);
         public static uint ComputeCrc32(uint crc, ushort data) => Compute(crc, data, sizeof(ushort), false);
         public static uint ComputeCrc32(uint crc, uint data) => Compute(crc, data, sizeof(uint), false);
-        public static uint ComputeCrc32(uint crc, nuint data) => Arm64.ComputeCrc32(crc, data);
+        public static uint ComputeCrc32(uint crc, nuint data) => Compute(crc, data, sizeof(nuint), false);
         public static uint ComputeCrc32C(uint crc, byte data) => Compute(crc, data, sizeof(byte), true);
         public static uint ComputeCrc32C(uint crc, ushort data) => Compute(crc, data, sizeof(ushort), true);
         public static uint ComputeCrc32C(uint crc, uint data) => Compute(crc, data, sizeof(uint), true);
-        public static uint ComputeCrc32C(uint crc, nuint data) => Arm64.ComputeCrc32C(crc, data);
+        public static uint ComputeCrc32C(uint crc, nuint data) => Compute(crc, data, sizeof(nuint), true);
 
         private static uint Compute(uint crc, ulong data, int size, bool castagnoli)
             => IsSupported ? ComputeCore(crc, data, size, castagnoli ? 1 : 0) : throw new PlatformNotSupportedException();

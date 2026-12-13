@@ -367,12 +367,20 @@ EXTERN_C RuntimeThreadLocals* RhpGetThread()
     return &tls_CurrentThread;
 }
 
-#if defined(TARGET_UNIX) && !defined(TARGET_LLVM)
+#ifdef TARGET_UNIX
 Thread * ThreadStore::GetCurrentThreadIfAvailableAsyncSafe()
 {
+#ifdef TARGET_LLVM
+    // NAOT-LLVM: there is no signal-safe thread map; the fault handler only runs on threads that already
+    // initialized their thread-local storage.
+    // TODO-LLVM: a fault on a thread that never touched "tls_CurrentThread" makes the first access allocate,
+    // which is not async-signal-safe.
+    return GetCurrentThreadIfAvailable();
+#else
     return (Thread*)FindThreadInSignalSafeMap(minipal_get_current_thread_id_no_cache());
+#endif
 }
-#endif // TARGET_UNIX && !TARGET_LLVM
+#endif // TARGET_UNIX
 
 #endif // !DACCESS_COMPILE
 

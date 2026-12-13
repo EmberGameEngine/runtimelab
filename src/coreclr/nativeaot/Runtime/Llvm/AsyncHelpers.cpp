@@ -8,4 +8,4 @@
 // its continuation here just before returning, and the code generated for the call takes it out (and
 // nulls the slot) right after the call returns. This slot is thus not a GC root: it only holds a value
 // in a window that has no safe points. The one exception is GC stress, see "RhpGcStressOnce".
-extern "C" thread_local void* RhpAsyncContinuation = nullptr;
+extern "C" PLATFORM_THREAD_LOCAL void* RhpAsyncContinuation = nullptr;

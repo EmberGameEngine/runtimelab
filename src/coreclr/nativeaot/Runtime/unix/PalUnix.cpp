@@ -652,7 +652,8 @@ void PalAttachThread(void* thread)
     UnmaskActivationSignal();
 }
 
-#if !defined(FEATURE_PORTABLE_HELPERS) && !defined(FEATURE_RX_THUNKS)
+// NAOT-LLVM: the native LLVM flavor uses portable helpers but maps its thunks from templates where there are no RX thunks.
+#if (!defined(FEATURE_PORTABLE_HELPERS) || (defined(TARGET_LLVM) && !defined(TARGET_WASM))) && !defined(FEATURE_RX_THUNKS)
 
 UInt32_BOOL PalAllocateThunksFromTemplate(HANDLE hTemplateModule, uint32_t templateRva, size_t templateSize, void** newThunksOut)
 {
@@ -727,7 +728,7 @@ UInt32_BOOL PalMarkThunksAsValidCallTargets(
         PROT_READ | PROT_WRITE);
     return ret == 0 ? UInt32_TRUE : UInt32_FALSE;
 }
-#endif // !FEATURE_PORTABLE_HELPERS && !FEATURE_RX_THUNKS
+#endif // (!FEATURE_PORTABLE_HELPERS || (TARGET_LLVM && !TARGET_WASM)) && !FEATURE_RX_THUNKS
 
 void PalSleep(uint32_t milliseconds)
 {

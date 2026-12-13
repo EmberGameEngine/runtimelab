@@ -200,8 +200,9 @@ LONG WINAPI RhpVectoredExceptionHandler(PEXCEPTION_POINTERS pExPtrs);
 
 #endif // TARGET_WINDOWS && !FEATURE_PORTABLE_HELPERS
 
-// NAOT-LLVM: see above, no hardware exception support in the portable helpers on Windows.
-#if !defined(TARGET_WINDOWS) || !defined(FEATURE_PORTABLE_HELPERS)
+// NAOT-LLVM: see above, no hardware exception support in the portable helpers on Windows. The LLVM targets handle
+// hardware faults in "Llvm/HardwareExceptions.cpp".
+#if !defined(TARGET_LLVM) && (!defined(TARGET_WINDOWS) || !defined(FEATURE_PORTABLE_HELPERS))
 FCDECL2(void, RhpThrowHwEx, int exceptionCode, TADDR faultingIP);
 
 EXTERN_C CODE_LOCATION RhpAssignRefAVLocation;
@@ -609,7 +610,7 @@ LONG WINAPI RhpVectoredExceptionHandler(PEXCEPTION_POINTERS pExPtrs)
 }
 
 #endif // TARGET_UNIX
-#endif // !TARGET_WINDOWS || !FEATURE_PORTABLE_HELPERS
+#endif // !TARGET_LLVM && (!TARGET_WINDOWS || !FEATURE_PORTABLE_HELPERS)
 
 FCIMPL0(void, RhpFallbackFailFast)
 {

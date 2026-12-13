@@ -4,7 +4,7 @@
 #include "CommonTypes.h"
 #include "CommonMacros.h"
 
-extern "C" thread_local int RhpExceptionThrown = 0;
+extern "C" PLATFORM_THREAD_LOCAL int RhpExceptionThrown = 0;
 
 FCIMPL0(void, RhpThrowNativeException)
 {

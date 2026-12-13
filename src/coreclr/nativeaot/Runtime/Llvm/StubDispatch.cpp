@@ -45,6 +45,12 @@ FCIMPLEND
 #ifdef _MSC_VER
 // NAOT-LLVM: MSVC does not support symbol aliases; let the linker substitute the resolver instead.
 #pragma comment(linker, "/alternatename:RhpDispatchResolve=RhpResolveInterfaceDispatch")
+#elif defined(__APPLE__)
+// NAOT-LLVM: Mach-O does not support symbol aliases either.
+extern "C" PCODE RhpDispatchResolve(void* pShadowStack, Object* pObject, DispatchCell* pCell)
+{
+    return RhpResolveInterfaceDispatch(pShadowStack, pObject, pCell);
+}
 #else
 extern "C" PCODE RhpDispatchResolve(void*, Object*, DispatchCell*) __attribute__((alias ("RhpResolveInterfaceDispatch")));
 #endif

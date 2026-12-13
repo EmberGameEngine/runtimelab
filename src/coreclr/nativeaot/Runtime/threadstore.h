@@ -48,7 +48,7 @@ public:
     static Thread *         RawGetCurrentThread();
     static Thread *         GetCurrentThread();
     static Thread *         GetCurrentThreadIfAvailable();
-#if defined(TARGET_UNIX) && !defined(TARGET_LLVM)
+#ifdef TARGET_UNIX
     static Thread *         GetCurrentThreadIfAvailableAsyncSafe();
 #endif
     static PTR_Thread       GetSuspendingThread();

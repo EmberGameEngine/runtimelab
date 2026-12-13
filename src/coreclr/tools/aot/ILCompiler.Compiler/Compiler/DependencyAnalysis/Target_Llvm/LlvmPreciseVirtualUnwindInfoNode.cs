@@ -117,6 +117,8 @@ namespace ILCompiler.DependencyAnalysis
             bool hasFunctionPointer = needsCallableEntrypoint || (_hasStackTraceIp && !factory.Target.IsWasm);
 
             // [small shadow frame size | flags] [large shadow frame size] [native GC map] [function pointer].
+            // Pointers are 32-bit self-relative where supported: the data is byte-packed and Mach-O cannot fix up unaligned pointers.
+            bool useRelativePointers = factory.Target.SupportsRelativePointers;
             uint smallShadowFrameSizeAndFlags = 0;
             if (hasFunctionPointer)
             {
@@ -157,11 +159,11 @@ namespace ILCompiler.DependencyAnalysis
                 MethodDesc method = _methodNode.Method;
                 if (needsCallableEntrypoint && method.OwningType.IsValueType && !method.Signature.IsStatic)
                 {
-                    builder.EmitPointerReloc(factory.MethodEntrypoint(method, unboxingStub: true));
+                    EmitPointer(ref builder, factory.MethodEntrypoint(method, unboxingStub: true), useRelativePointers);
                 }
                 else
                 {
-                    builder.EmitPointerReloc(_methodNode);
+                    EmitPointer(ref builder, _methodNode, useRelativePointers);
                 }
             }
 
@@ -203,8 +205,20 @@ namespace ILCompiler.DependencyAnalysis
                 }
                 if (callSiteTable != null)
                 {
-                    builder.EmitPointerReloc(callSiteTable);
+                    EmitPointer(ref builder, callSiteTable, useRelativePointers);
                 }
+            }
+        }
+
+        private static void EmitPointer(ref ObjectDataBuilder builder, ISymbolNode target, bool relative)
+        {
+            if (relative)
+            {
+                builder.EmitReloc(target, RelocType.IMAGE_REL_BASED_RELPTR32);
+            }
+            else
+            {
+                builder.EmitPointerReloc(target);
             }
         }
 
