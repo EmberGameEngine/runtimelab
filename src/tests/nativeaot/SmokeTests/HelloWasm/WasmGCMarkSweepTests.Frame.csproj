@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <CLRTestKind>BuildAndRun</CLRTestKind>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <RequiresProcessIsolation>true</RequiresProcessIsolation>
+    <ReferenceXUnitWrapperGenerator>false</ReferenceXUnitWrapperGenerator>
+    <!-- The frame hook requires the single-threaded mark-and-sweep collector. -->
+    <CLRTestTargetUnsupported Condition="'$(WasmEnableThreads)' == 'true'">true</CLRTestTargetUnsupported>
+    <DefineConstants>$(DefineConstants);FRAME</DefineConstants>
+    <WasmGCMarkSweep>true</WasmGCMarkSweep>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="WasmGCMarkSweepTests.cs" />
+    <!-- Start in LowLatency so WasmGCFrame slices collections, and verify the heap around every collection. -->
+    <IlcArg Include="--runtimeopt:GCLatencyMode=2" />
+    <IlcArg Include="--runtimeopt:HeapVerify=1" />
+  </ItemGroup>
+</Project>

@@ -19,6 +19,8 @@
 #include <wasm_simd128.h>
 #endif
 
+extern "C" void RhCollect(uint32_t generation, uint32_t mode, int32_t lowMemory);
+
 namespace WKS
 {
 #include "wasmgcslots.inl"
@@ -269,6 +271,9 @@ class WasmGCHeap final : public IGCHeapInternal
     size_t m_lastFullLive = 0;
     size_t m_genBytes[max_generation + 1] = {};
     size_t m_newOldBytes = 0;
+    // Capacity of previously old blocks opened for nursery allocations
+    // since the last collection. A young pass has to walk these blocks.
+    size_t m_reusedOldBytes = 0;
     uint64_t m_totalAllocated = 0;
     uint64_t m_collectedAt = 0;
     uint64_t m_budget = 2 * 1024 * 1024;
@@ -302,7 +307,9 @@ class WasmGCHeap final : public IGCHeapInternal
     };
     Snapshot m_full = {};
     Snapshot m_young = {};
-    Snapshot& Current() { return m_condemned == max_generation ? m_full : m_young; }
+    // Keep the last published statistics intact until the last sweep slice.
+    Snapshot m_collecting = {};
+    Snapshot& Current() { return m_full.index > m_young.index ? m_full : m_young; }
     int m_latency = pause_batch;
     int m_lohCompactionMode = loh_compaction_default;
     size_t m_lastPromoted = 0;
@@ -339,6 +346,32 @@ class WasmGCHeap final : public IGCHeapInternal
     uint8_t* m_youngLow = MAX_PTR;
     uint8_t* m_youngHigh = MAX_PTR;
 
+    // A speculative mark can be discarded. After weak handles are processed
+    // the collection is committed and an interruption must finish the sweep.
+    struct FrameBudget;
+    int* m_frameRequest = nullptr;
+    bool m_marking = false;
+    Block* m_remembered = nullptr;
+    size_t m_card = 0;
+    Work m_next = {};
+    size_t m_offset = 0;
+    Block** m_sweepLink = nullptr;
+    size_t m_cached = 0;
+    uint64_t m_frameStart = 0;
+    uint64_t m_framePause = 0;
+
+    static void PromoteFrame(Object** slot, ScanContext* sc, uint32_t flags);
+    int Frame(int microseconds);
+    bool SeedNursery(FrameBudget& budget);
+    bool MarkSlice(FrameBudget& budget);
+    void RescanDirty();
+    void RescanDedicated(Block* block, uint8_t* start, uint8_t* end);
+    void InterruptFrame();
+    void RecordSlice(uint64_t start);
+    void Suspend();
+    void ScanStrongRoots(ScanContext& sc, promote_func* promote);
+    bool UseNursery() const;
+
     uint64_t Allocated() const;
     uint64_t SmallAllocated() const { return Allocated() - m_uohAllocated; }
     void RetireContext(gc_alloc_context* ac, bool unused);
@@ -362,24 +395,26 @@ class WasmGCHeap final : public IGCHeapInternal
     Work TakeHole(size_t bytes, bool align8, bool bias, unsigned maxProbes = 8);
     bool ExpandContext(gc_alloc_context* ac, size_t needed);
     void StartContext(gc_alloc_context* ac, Work hole, size_t needed);
+    bool PreferFullCollection() const;
     void TraceInBlock(uint8_t* p, bool pin, Work& next, Block* block, bool wholeSmallBlock = false);
     void Trace(uint8_t* p, bool pin, Work& next, Block* hint);
     Work TraceSeries(uint8_t* p, size_t bytes);
     void Mark(Object* object, uint32_t flags, Block* hint = nullptr);
     static void Promote(Object** slot, ScanContext* sc, uint32_t flags);
-    void Collect(gc_reason reason, unsigned generation = max_generation);
-    void BeginCollection();
+    void Collect(gc_reason reason, unsigned generation = max_generation, FrameBudget* budget = nullptr);
+    void BeginCollection(bool frame);
     void ScanOlderBlocks();
     void ScanDirtyRun(Block* block, uint8_t* start, uint8_t* end);
     void ScanMixedDirtyRun(Block* block, uint8_t* start, uint8_t* end);
     void KeepCard(uint8_t* slot) { m_cards[(size_t)slot / CardSize] = KeptCard; }
     uint8_t* Locate(Block* block, uint8_t* candidate);
     void SweepReused(SmallBlock* block);
-    void Sweep();
-    void EndCollection();
+    bool Sweep(FrameBudget* budget = nullptr);
+    void EndCollection(bool frame = false);
     uint8_t* WalkNext(uint8_t* p);
 
 public:
+    int RequestFrame(int microseconds);
     HRESULT Initialize() override;
     void Shutdown() override;
     Object* Alloc(gc_alloc_context* ac, size_t bytes, uint32_t flags) override;
@@ -387,6 +422,13 @@ public:
     void PublishObject(uint8_t*) override {}
     HRESULT GarbageCollect(int generation, bool, int) override
     {
+        if (m_frameRequest)
+        {
+            int* request = m_frameRequest;
+            m_frameRequest = nullptr;
+            *request = Frame(*request);
+            return S_OK;
+        }
         Collect(reason_induced, min((unsigned)generation, (unsigned)max_generation));
         return S_OK;
     }
@@ -400,7 +442,15 @@ public:
     {
         auto* p = (uint8_t*)obj;
         Block* block = Find(p);
-        return block ? Age(block, p) : INT32_MAX;
+        if (!block)
+            return INT32_MAX;
+        unsigned age = Age(block, p);
+        // The atomic remark aged the handle and finalization queues.
+        // Only unswept survivors still carry their mark.
+        if (m_sweepLink && age <= m_condemned &&
+            (block->dedicated ? block->marked : Small(block)->live.Test(block->Index(p))))
+            return min(age + 1, (unsigned)max_generation);
+        return age;
     }
     unsigned GetCondemnedGeneration() override { return m_condemned; }
     unsigned GetGcCount() override { return m_count; }
@@ -466,7 +516,12 @@ public:
     {
         if (m_noGc)
             return set_pause_mode_no_gc;
-        m_latency = mode;
+        // Match workstation GC without background collections.
+        if (mode != pause_sustained_low_latency && mode != m_latency)
+        {
+            InterruptFrame();
+            m_latency = mode;
+        }
         return set_pause_mode_success;
     }
     // Objects never move, so the mode only changes what is reported.
@@ -484,7 +539,7 @@ public:
     size_t GetLastGCDuration(int) override { return (size_t)(m_lastPause / 1000); }
     int64_t GetTotalPauseDuration() override { return m_pauseTotal * 10; }
     int GetLastGCPercentTimeInGC() override;
-    size_t GetLastGCGenerationSize(int gen) override { return (unsigned)gen <= max_generation ? m_genBytes[gen] : 0; }
+    size_t GetLastGCGenerationSize(int gen) override { return (unsigned)gen <= max_generation ? Current().after[gen] : 0; }
     uint32_t GetMemoryLoad() override;
     void GetMemoryInfo(uint64_t*, uint64_t*, uint64_t*, uint64_t*, uint64_t*, uint64_t*, uint64_t*,
                        uint64_t*, uint64_t*, uint64_t*, uint32_t*, uint32_t*, bool*, bool*, uint64_t*, uint64_t*, int) override;
@@ -533,6 +588,7 @@ static bool UseWasmMarkSweep()
     if (!enabled)
         return false;
 
+    int64_t latency = GCConfig::GetLatencyMode(pause_batch);
     // Single-threaded Wasm has no server GC, so its setting is ignored like
     // on the workstation heap. The Blazor SDK sets it by default.
     return !GCConfig::GetGCProvModeStress() && !GCConfig::GetForceCompact() && !GCConfig::GetRetainVM() &&
@@ -546,20 +602,23 @@ static bool UseWasmMarkSweep()
            GCConfig::GetGCDGen0GrowthMaxFactor() == 0 && GCConfig::GetGCDTargetTCP() == 0 &&
            GCConfig::GetGCRegionSize() == 0 && GCConfig::GetGCRegionRange() == 0 &&
            GCConfig::GetLOHThreshold() == LARGE_OBJECT_SIZE && GCConfig::GetLOHCompactionMode() == 0 &&
-           GCConfig::GetLatencyMode() == -1 && GCConfig::GetLatencyLevel() == 1 &&
+           latency >= pause_batch && latency <= pause_low_latency && GCConfig::GetLatencyLevel() == 1 &&
            GCConfig::GetCompactRatio() == 0 && GCConfig::GetGCConserveMem() == 0 &&
            GCConfig::GetGCHighMemPercent() == 0 && GCConfig::GetGCTotalPhysicalMemory() == 0;
 }
 
 // Replaces the weak definition in gcee.cpp. The workstation heap stays the
 // default unless the app selects this one.
+static WasmGCHeap* s_wasmHeap;
+
 IGCHeapInternal* CreateGCHeap()
 {
     if (UseWasmMarkSweep())
-        return new (nothrow) WasmGCHeap();
+        return s_wasmHeap = new (nothrow) WasmGCHeap();
     return new (nothrow) GCHeap();
 }
 
+#include "wasmgcframe.inl"
 #include "wasmgcscan.inl"
 
 #include "wasmgcalloc.inl"
