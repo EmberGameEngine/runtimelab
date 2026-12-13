@@ -958,7 +958,9 @@ static int GetDataLayout(const char* target, const char* expectedTarget, char* b
 {
     llvm::Triple triple(llvm::Triple::normalize(target));
     llvm::Triple expected(expectedTarget);
-    if ((triple.getArch() != expected.getArch()) || (triple.getOS() != expected.getOS()) ||
+    // The WASI versions differ only in the imports, which the linker checks.
+    bool sameOS = (triple.getOS() == expected.getOS()) || (triple.isOSWASI() && expected.isOSWASI());
+    if ((triple.getArch() != expected.getArch()) || !sameOS ||
         (triple.getObjectFormat() != expected.getObjectFormat()) ||
         (triple.isSimulatorEnvironment() != expected.isSimulatorEnvironment()) ||
         (triple.isMacCatalystEnvironment() != expected.isMacCatalystEnvironment()) ||

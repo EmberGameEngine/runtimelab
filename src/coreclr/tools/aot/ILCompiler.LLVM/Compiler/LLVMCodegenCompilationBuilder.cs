@@ -44,9 +44,9 @@ namespace ILCompiler
             ObjectDataInterner interner = _metadataManager.CreateObjectInternerForAddressExposureTracking() ?? ObjectDataInterner.Null;
 
             var factory = new LLVMCodegenNodeFactory(_config, _context, _compilationGroup, _metadataManager, _interopStubManager, _nameMangler, _vtableSliceProvider, _dictionaryLayoutProvider, _inlinedThreadStatics, GetPreinitializationManager(), _devirtualizationManager, interner, _typeMapManager);
-            // Native LLVM threads suspend cooperatively. Both standalone ILC and MSBuild
+            // Native LLVM threads, and those of threaded WASM, suspend cooperatively. Both standalone ILC and MSBuild
             // need the same loop polls and memory ordering, even with no codegen options.
-            if (!_context.Target.IsWasm)
+            if (!_context.Target.IsWasm || _config.Threads)
             {
                 _ryujitOptions = [.. _ryujitOptions, new("JitGcPollLoops", "1"), new("JitOrderedVolatile", "1")];
             }
@@ -61,10 +61,12 @@ namespace ILCompiler
 
     internal sealed class LLVMCodegenConfigProvider
     {
-        private readonly string _defaultTriple;
+        private readonly TargetDetails _target;
+        private string _defaultTriple;
 
         internal LLVMCodegenConfigProvider(TargetDetails target)
         {
+            _target = target;
             string arch = target.Architecture switch
             {
                 TargetArchitecture.X86 => "i686",
@@ -100,22 +102,11 @@ namespace ILCompiler
             if (target.IsWasm != (target.OperatingSystem is TargetOS.Browser or TargetOS.Wasi))
                 throw new ArgumentException($"Incompatible LLVM architecture and OS: {arch}-{platform}.");
 
-            // NAOT-LLVM: WASM keeps its historical defaults (the build integration passes the actual target).
-            Target = _defaultTriple = target.IsWasm ? WasmDefaultTarget : $"{arch}-{platform}";
+            Target = _defaultTriple = $"{arch}-{platform}";
             ExceptionHandlingModel = target.IsWasm
                 ? CorInfoLlvmEHModel.CORINFO_LLVM_EH_WASM
                 : CorInfoLlvmEHModel.CORINFO_LLVM_EH_EMULATED;
         }
-
-        // https://llvm.org/docs/LangRef.html#langref-datalayout
-        // e litte endian, mangled names
-        // m:e ELF mangling
-        // p:32:32 pointer size 32, abi 32
-        // i64:64 64 ints aligned 64
-        // n:32:64 native widths
-        // S128 natural alignment of stack
-        private const string WasmDefaultDataLayout = "e-m:e-p:32:32-i64:64-n32:64-S128";
-        private const string WasmDefaultTarget = "wasm32-unknown-emscripten";
 
         internal void ValidateTarget(TargetDetails target)
         {
@@ -128,11 +119,8 @@ namespace ILCompiler
             if (Target.Length == 0 || !Target.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.'))
                 throw new ArgumentException($"Invalid LLVM target '{Target}'.");
 
-            if (target.IsWasm)
-            {
-                DataLayout ??= WasmDefaultDataLayout;
-                return;
-            }
+            if (Threads && target.OperatingSystem == TargetOS.Wasi && !Target.EndsWith("-threads", StringComparison.Ordinal))
+                throw new ArgumentException($"LLVM target '{Target}' does not support threads, use '{_defaultTriple}'.");
 
             string layout = CorInfoImpl.JitGetDataLayout(Target, _defaultTriple);
             if (DataLayout != null && DataLayout != layout)
@@ -152,6 +140,14 @@ namespace ILCompiler
                         break;
                     case "Libc":
                         useMusl = value == "musl";
+                        break;
+                    case "Threads":
+                        Threads = value switch
+                        {
+                            "true" or "1" => true,
+                            "false" or "0" => false,
+                            _ => throw new ArgumentException("Invalid Threads value")
+                        };
                         break;
                     case "DataLayout":
                         DataLayout = value;
@@ -185,13 +181,22 @@ namespace ILCompiler
                         break;
                 }
             }
-            if (useMusl && Target == _defaultTriple)
-                Target = Target.Replace("-linux-gnu", "-linux-musl");
+            bool defaultTarget = Target == _defaultTriple;
+            if (useMusl)
+                _defaultTriple = _defaultTriple.Replace("-linux-gnu", "-linux-musl");
+            // Threads on WASI use wasi-threads, which is only defined for WASI preview 1.
+            if (Threads && _target.OperatingSystem == TargetOS.Wasi)
+                _defaultTriple = $"{_defaultTriple[.._defaultTriple.IndexOf('-')]}-unknown-wasip1-threads";
+            if (defaultTarget)
+                Target = _defaultTriple;
         }
 
         public string DataLayout { get; private set; }
         public string Target { get; private set; }
         public CorInfoLlvmEHModel ExceptionHandlingModel { get; private set; }
+
+        // Whether the app is built for threads: on WASM, that is with shared memory and atomics.
+        public bool Threads { get; private set; }
 
         // The number of modules (more precisely, the number of groups of types that the methods are split into). Many
         // small modules let the native build recompile only the ones that an edit changed. Zero means that the compilation

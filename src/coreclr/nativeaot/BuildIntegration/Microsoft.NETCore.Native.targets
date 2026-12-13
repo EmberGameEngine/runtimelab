@@ -28,6 +28,8 @@ The .NET Foundation licenses this file to you under the MIT license.
     <StripSymbols Condition="'$(StripSymbols)' == '' and '$(_targetOS)' != 'win'">true</StripSymbols>
     <NativeLib Condition="'$(OutputType)' == 'Library' and '$(NativeLib)' == '' and '$(IlcMultiModule)' != 'true'">Shared</NativeLib>
     <NativeIntermediateOutputPath Condition="'$(NativeIntermediateOutputPath)' == ''">$(IntermediateOutputPath)native\</NativeIntermediateOutputPath>
+    <!-- NAOT-LLVM: ILC writes the LLVM target it compiled for here, for the compiler and linker arguments. -->
+    <_IlcLlvmTargetFile Condition="'$(NativeCodeGen)' == 'llvm'">$(NativeIntermediateOutputPath)$(TargetName).target.txt</_IlcLlvmTargetFile>
     <NativeOutputPath Condition="'$(NativeOutputPath)' == ''">$(OutputPath)native\</NativeOutputPath>
     <NativeCompilationDuringPublish Condition="'$(NativeCompilationDuringPublish)' == ''">true</NativeCompilationDuringPublish>
     <IlcBuildTasksPath Condition="'$(IlcBuildTasksPath)' == ''">$(MSBuildThisFileDirectory)..\tools\netstandard\ILCompiler.Build.Tasks.dll</IlcBuildTasksPath>
@@ -154,10 +156,8 @@ The .NET Foundation licenses this file to you under the MIT license.
     <WasmOptimizationSetting Condition="$(Optimize) == 'true' and $(OptimizationPreference) != 'Size' and '$(_targetOS)' == 'wasi'">-O2</WasmOptimizationSetting>
     <WasmOptimizationSetting Condition="$(Optimize) == 'true' and $(OptimizationPreference) == 'Size'">-Oz</WasmOptimizationSetting>
 
-    <IlcLlvmTarget Condition="'$(_targetOS)' == 'browser'">wasm32-unknown-emscripten</IlcLlvmTarget>
-    <IlcLlvmTarget Condition="'$(_targetOS)' == 'wasi'">wasm32-unknown-wasip2</IlcLlvmTarget>
-    <!-- Threads on WASI use wasi-threads, which is only defined for WASI preview 1 and links with wasm-ld. -->
-    <IlcLlvmTarget Condition="'$(_targetOS)' == 'wasi' and '$(WasmEnableThreads)' == 'true'">wasm32-unknown-wasip1-threads</IlcLlvmTarget>
+    <!-- NAOT-LLVM: ILC derives the LLVM target from the target OS and architecture (and threads); IlcLlvmTarget overrides it.
+         Threads on WASI use wasi-threads, which links with wasm-ld. -->
     <LinkerFlavor Condition="'$(LinkerFlavor)' == '' and '$(_targetOS)' == 'wasi' and '$(WasmEnableThreads)' == 'true'">lld</LinkerFlavor>
     <!-- NAOT-LLVM: the linear memory layout only applies to WASM, the other LLVM targets use the native stack and image layout. -->
     <IlcWasmStackSize Condition="'$(_targetArchitecture)' == 'wasm'">1048576</IlcWasmStackSize> <!-- 1MB -->
@@ -430,8 +430,7 @@ The .NET Foundation licenses this file to you under the MIT license.
       <IlcArg Condition="'$(IlcLlvmTarget)' != ''" Include="--codegenopt:Target=$(IlcLlvmTarget)" />
       <IlcArg Condition="'$(_IlcNativeLlvm)' == 'true' and '$(IlcLlvmTarget)' == '' and '$(TargetTriple)' != ''" Include="--codegenopt:Target=$(TargetTriple)" />
       <IlcArg Condition="'$(_IlcNativeLlvm)' == 'true' and '$(_linuxLibcFlavor)' == 'musl'" Include="--codegenopt:Libc=musl" />
-      <IlcArg Condition="'$(_targetArchitecture)' == 'wasm' and '$(WasmEnableThreads)' == 'true'" Include="--codegenopt:JitOrderedVolatile=1" />
-      <IlcArg Condition="'$(_targetArchitecture)' == 'wasm' and '$(WasmEnableThreads)' == 'true'" Include="--codegenopt:JitGcPollLoops=1" />
+      <IlcArg Condition="'$(_targetArchitecture)' == 'wasm' and '$(WasmEnableThreads)' == 'true'" Include="--codegenopt:Threads=true" />
       <IlcArg Condition="'$(_IlcNativeLlvm)' == 'true'" Include="--codegen:llvm" />
       <IlcArg Condition="'$(IlcLlvmDataLayout)' != ''" Include="--codegenopt:DataLayout=$(IlcLlvmDataLayout)" />
       <!-- NAOT-LLVM: debugging aid, "bitcode" or "wasm" selects how the data is written. -->
@@ -476,7 +475,7 @@ The .NET Foundation licenses this file to you under the MIT license.
 
   <Target Name="IlcCompile"
       Inputs="@(IlcCompileInput);@(IlcReference);@(IlcSatelliteAssembly);@(RdXmlFile);$(IlcOrderFile);%(ManagedBinary.IlcRspFile);@(_IlcLlvmToolInput)"
-      Outputs="%(ManagedBinary.IlcOutputFile)"
+      Outputs="%(ManagedBinary.IlcOutputFile);$(_IlcLlvmTargetFile)"
       DependsOnTargets="WriteIlcRspFileForCompilation;$(IlcCompileDependsOn)">
     <Message Text="Generating native code" Importance="high" />
 
@@ -524,8 +523,15 @@ The .NET Foundation licenses this file to you under the MIT license.
       Condition="'$(NativeCodeGen)' == 'llvm'">
 
     <PropertyGroup>
+      <_IlcCompiledTarget />
+    </PropertyGroup>
+    <ReadLinesFromFile File="$(_IlcLlvmTargetFile)">
+      <Output TaskParameter="Lines" PropertyName="_IlcCompiledTarget" />
+    </ReadLinesFromFile>
+    <Error Condition="'$(_IlcCompiledTarget)' == ''" Text="ILC did not write the LLVM target to '$(_IlcLlvmTargetFile)'." />
+    <PropertyGroup>
       <CompileWasmArgs>-mllvm -combiner-global-alias-analysis=false -mllvm -disable-lsr</CompileWasmArgs> <!-- CQ workarounds. -->
-      <CompileWasmArgs>$(CompileWasmArgs) -target $(IlcLlvmTarget) -c $(WasmOptimizationSetting)</CompileWasmArgs>
+      <CompileWasmArgs>$(CompileWasmArgs) -target $(_IlcCompiledTarget) -c $(WasmOptimizationSetting)</CompileWasmArgs>
       <CompileWasmArgs Condition="'$(NativeDebugSymbols)' == 'true'">$(CompileWasmArgs) -g3</CompileWasmArgs>
       <CompileWasmArgs Condition="'$(WasmEnableNonTrappingFloatToIntConversions)' == 'true'">$(CompileWasmArgs) -mnontrapping-fptoint</CompileWasmArgs>
       <CompileWasmArgs Condition="'$(WasmEnableSIMD)' == 'true'">$(CompileWasmArgs) -msimd128</CompileWasmArgs>
@@ -564,9 +570,13 @@ The .NET Foundation licenses this file to you under the MIT license.
       Condition="'$(_IlcNativeLlvm)' == 'true'">
 
     <!-- NAOT-LLVM: clang otherwise overrides the bitcode triple with the host's default. -->
-    <ReadLinesFromFile File="$(NativeIntermediateOutputPath)$(TargetName).target.txt">
+    <PropertyGroup>
+      <_IlcCompiledTarget />
+    </PropertyGroup>
+    <ReadLinesFromFile File="$(_IlcLlvmTargetFile)">
       <Output TaskParameter="Lines" PropertyName="_IlcCompiledTarget" />
     </ReadLinesFromFile>
+    <Error Condition="'$(_IlcCompiledTarget)' == ''" Text="ILC did not write the LLVM target to '$(_IlcLlvmTargetFile)'." />
     <PropertyGroup>
       <_CompileLlvmArgs>--target=$(_IlcCompiledTarget) -c $(IlcLlvmClangOptimization) -Wno-override-module</_CompileLlvmArgs>
       <_CompileLlvmArgs Condition="'$(_targetOS)' != 'win'">$(_CompileLlvmArgs) -fPIC</_CompileLlvmArgs>
@@ -731,7 +741,7 @@ The .NET Foundation licenses this file to you under the MIT license.
       <CustomLinkerArg Condition="'$(NativeDebugSymbols)' != 'true'" Include="-Wl,--strip-all" />
       <!-- NAOT-LLVM: not with the relocations kept for "OptimizeWasmModule", whose offsets it would break. -->
       <CustomLinkerArg Condition="'$(NativeDebugSymbols)' != 'true' and '$(_WasmOptimizeModuleWithStackTraces)' != 'true'" Include="-Wl,--compress-relocations" />
-      <CustomLinkerArg Condition="'$(IlcLlvmTarget)' != ''" Include="-target $(IlcLlvmTarget)" />
+      <CustomLinkerArg Include="-target $(_IlcCompiledTarget)" />
       <CustomLinkerArg Condition="'$(LinkerFlavor)' != ''" Include="-fuse-ld=$(LinkerFlavor)" />
       <CustomLinkerArg Condition="'$(WasmEnableSIMD)' == 'true'" Include="-msimd128" />
     </ItemGroup>

@@ -90,8 +90,10 @@ namespace ILCompiler
                 // convention only after the object writer has recorded those uses and before serializing any method.
                 EmitObject(dumper);
                 FinishModules();
-                File.WriteAllText(Path.ChangeExtension(Path.ChangeExtension(_outputFile, null), "target.txt"), Options.Target);
             }
+
+            // NAOT-LLVM: the build integration compiles and links for the target that ILC chose.
+            File.WriteAllText(Path.ChangeExtension(Path.ChangeExtension(_outputFile, null), "target.txt"), Options.Target);
 
             // The list is complete only now: the module of the debug info is added after the others are finished,
             // and the object writer adds its files. Remove .tmp, then .o.
