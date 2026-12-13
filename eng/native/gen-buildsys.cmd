@@ -14,8 +14,8 @@ set "__repoRoot=%~dp0..\.."
 for %%i in ("%__repoRoot%") do set "__repoRoot=%%~fi"
 
 :: Set up the EMSDK environment before setlocal so that it propagates to the caller.
-:: NAOT-LLVM: unlike upstream, which provisions its own (differently laid out) Emscripten SDK and locates
-:: it via EMSDK_PATH, we use a regular emsdk installation, pointed to by the EMSDK environment variable.
+:: NAOT-LLVM: unlike upstream, which locates its Emscripten SDK via EMSDK_PATH, the EMSDK environment variable
+:: points to it: either a regular emsdk installation or the SDK that the provision.emsdk subset composes.
 if /i not "%__Os%" == "browser" goto :AfterEmsdkEnv
 if "%EMSDK%" == "" (
     echo Error: Should set EMSDK environment variable pointing to emsdk root.
@@ -24,7 +24,12 @@ if "%EMSDK%" == "" (
 set "EMSDK_QUIET=1"
 :: NAOT-LLVM: under Git Bash, MSYSTEM makes emsdk_env.bat print bash commands and MSYS paths instead of setting the variables.
 set "MSYSTEM="
-call "%EMSDK%\emsdk_env.bat"
+:: A regular emsdk installation has "emsdk_env.bat", the composed SDK has "emsdk_env.cmd".
+if exist "%EMSDK%\emsdk_env.bat" (
+    call "%EMSDK%\emsdk_env.bat"
+) else (
+    call "%EMSDK%\emsdk_env.cmd"
+)
 
 :AfterEmsdkEnv
 
