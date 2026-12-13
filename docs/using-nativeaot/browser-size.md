@@ -122,6 +122,16 @@ The Blazor template with the other options of this page, on a first visit (media
 
 The first three rows and the last two were measured in separate sessions, so compare times within each group.
 
+### Hash codes of composite types
+
+On by default; to opt out:
+
+```xml
+<IlcOmitCompositeTypeHashCodes>false</IlcOmitCompositeTypeHashCodes>
+```
+
+Every type structure (MethodTable) carries a hash code of the type's name, which the runtime uses to look types up. These hash codes are random numbers, so compression can't shrink them. For generic instantiations, arrays, pointers and byrefs, the compiler leaves the hash code out, and the runtime computes it from the hash codes of the components when it is needed. For the Blazor template with the options of this page, this saves 50 KB of the brotli download (3.3%).
+
 ## Cloudflare Workers
 
 ```xml

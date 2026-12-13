@@ -23,5 +23,6 @@
     <Compile Include="Reflection.cs" />
     <!-- NAOT-LLVM: Type.Assembly per defining scope. -->
     <Compile Include="Reflection.TypeAssembly.cs" />
+    <Compile Include="Reflection.CompositeTypeHashCodes.cs" />
   </ItemGroup>
 </Project>
