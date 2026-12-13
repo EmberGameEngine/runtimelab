@@ -4499,6 +4499,7 @@ inline bool wasm_gc_large_soh_layout()
 #define WASM_UOH_SEGMENT_SIZE_VALID(size) (wasm_gc_large_soh_layout() && ((size) == LHEAP_ALLOC))
 #endif // defined(HOST_WASM) || defined(__wasm__)
 
+// NAOT-LLVM: the upstream value; see the WASM definition above.
 #ifndef EPHEMERAL_SPACE_MIN_BUDGETS
 #define EPHEMERAL_SPACE_MIN_BUDGETS 2
 #endif // EPHEMERAL_SPACE_MIN_BUDGETS

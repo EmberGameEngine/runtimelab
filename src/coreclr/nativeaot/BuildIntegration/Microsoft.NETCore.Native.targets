@@ -444,6 +444,7 @@ The .NET Foundation licenses this file to you under the MIT license.
       <!-- NAOT-LLVM: leave the hash codes of generic instantiations, arrays, pointers and byrefs out of their MethodTables (computed at runtime); they don't compress. -->
       <IlcArg Condition="'$(_targetArchitecture)' == 'wasm' and '$(IlcOmitCompositeTypeHashCodes)' != 'false'" Include="--omitcompositetypehashcodes" />
       <IlcArg Condition="'$(_targetOS)' == 'wasi' and '$(WasiMaximumMemory)' != ''" Include="--runtimeopt:GCWasmMaximumMemory=$([System.Int64]::Parse('$(WasiMaximumMemory)').ToString('x'))" />
+      <!-- NAOT-LLVM: the large GC segment layout (see "WasmGCSegmentLayout" in browser-size.md). -->
       <IlcArg Condition="'$(_targetArchitecture)' == 'wasm' and '$(WasmGCSegmentLayout)' == 'large'" Include="--runtimeopt:GCWasmSegmentLayout=1" />
       <IlcArg Condition="'$(IlcLlvmMethodLevelVirtualUnwindModel)' != ''" Include="--llvm-method-level-virtual-unwind-model:$(IlcLlvmMethodLevelVirtualUnwindModel)" />
       <!-- Let the IL scanner fold "PackedSimd.IsSupported" like the Jit does without "simd128" (see ILLink.Substitutions.Wasm.xml). -->
