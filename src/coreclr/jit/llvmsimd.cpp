@@ -449,7 +449,7 @@ Value* Llvm::buildSimdConcatWithZero(Value* halfValue)
 //
 // Notes:
 //    Vector2 and Vector3 values ("TYP_SIMD8" and "TYP_SIMD12") are "<8 x i8>" and "<12 x i8>" LLVM values. The
-//    conversions keep the leading bytes; the upper elements of "AsVector128Unsafe" are undefined ("poison"). The
+//    conversions keep the leading bytes; the upper elements of "AsVector128Unsafe" are undefined (frozen "poison"). The
 //    zeroing "AsVector128" is imported as "AsVector128Unsafe" followed by inserting the zeroes.
 //
 void Llvm::buildSimdResize(GenTreeHWIntrinsic* node)
@@ -461,7 +461,7 @@ void Llvm::buildSimdResize(GenTreeHWIntrinsic* node)
 }
 
 // Returns the "<resultSize x i8>" vector made of the leading bytes of "vectorValue" (an "<N x i8>" vector),
-// followed by undefined ("poison") bytes if it is larger.
+// followed by undefined bytes if it is larger.
 Value* Llvm::buildSimdResize(Value* vectorValue, unsigned resultSize)
 {
     unsigned size = llvm::cast<llvm::FixedVectorType>(vectorValue->getType())->getNumElements();
@@ -471,7 +471,16 @@ Value* Llvm::buildSimdResize(Value* vectorValue, unsigned resultSize)
         mask.push_back((i < size) ? static_cast<int>(i) : llvm::PoisonMaskElem);
     }
 
-    return _builder.CreateShuffleVector(vectorValue, mask);
+    Value* resultValue = _builder.CreateShuffleVector(vectorValue, mask);
+    if (resultSize > size)
+    {
+        // The added bytes are "poison", which LLVM folds through masks and comparisons ("and" with zero of a poison
+        // lane is still poison), so even a lane the code masks off could change the result. Freeze them into
+        // arbitrary but fixed values, which is what the upper elements of "AsVector128Unsafe" are in .NET.
+        resultValue = _builder.CreateFreeze(resultValue);
+    }
+
+    return resultValue;
 }
 
 //------------------------------------------------------------------------
