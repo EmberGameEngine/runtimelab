@@ -155,11 +155,37 @@ namespace ILCompiler.ObjectWriter
         private void EmitPartition(List<(ObjectNode Node, ObjectData Contents)> nodes, string bitcodePath)
         {
             string[] globals = new string[nodes.Count];
+            // Mach-O cannot have zero-sized globals (LLVM emits a byte instead), which would shift the layout of the
+            // sections that the compiler lays out itself. Place such nodes at the end of the preceding global of the
+            // section instead, or at the start of the following one when they come first.
+            int[] zeroSizedBaseOffsets = new int[nodes.Count];
+            Dictionary<ObjectNodeSection, (string Global, int Size)> lastGlobalInSection = [];
+            Dictionary<ObjectNodeSection, List<int>> leadingZeroSized = [];
             for (int i = 0; i < nodes.Count; i++)
             {
                 (ObjectNode node, ObjectData data) = nodes[i];
-                if (node.GetSection(_factory).Type == SectionType.Executable)
+                ObjectNodeSection section = node.GetSection(_factory);
+                zeroSizedBaseOffsets[i] = -1;
+                if (section.Type == SectionType.Executable)
                     continue;
+
+                if (_factory.Target.IsApplePlatform && !IsStandardSection(section) && data.Data.Length == 0 &&
+                    !data.DefinedSymbols.Any(s => s is ModulesSectionNode))
+                {
+                    if (lastGlobalInSection.TryGetValue(section, out var preceding))
+                    {
+                        int baseOffset = AlignmentHelper.AlignUp(preceding.Size, Math.Max(1, data.Alignment));
+                        PlaceZeroSizedNode(i, preceding.Global, baseOffset);
+                        lastGlobalInSection[section] = (preceding.Global, baseOffset);
+                    }
+                    else
+                    {
+                        if (!leadingZeroSized.TryGetValue(section, out List<int> pending))
+                            leadingZeroSized[section] = pending = [];
+                        pending.Add(i);
+                    }
+                    continue;
+                }
 
                 // Give a standalone definition its actual name so it can also serve as the COFF COMDAT key.
                 string global = !_factory.Target.IsWasm && data.DefinedSymbols.Length == 1 && data.DefinedSymbols[0].Offset == 0
@@ -167,6 +193,33 @@ namespace ILCompiler.ObjectWriter
                 globals[i] = global;
                 foreach (ISymbolDefinitionNode symbol in data.DefinedSymbols)
                     _dataSymbolLocations[symbol] = (global, symbol.Offset);
+                lastGlobalInSection[section] = (global, data.Data.Length);
+
+                if (leadingZeroSized.Remove(section, out List<int> leading))
+                {
+                    foreach (int index in leading)
+                        PlaceZeroSizedNode(index, global, 0);
+                }
+            }
+
+            // Sections with only zero-sized nodes have nothing to be laid out against, so they get regular globals.
+            foreach (List<int> leading in leadingZeroSized.Values)
+            {
+                foreach (int index in leading)
+                {
+                    string global = $"@__ilc_data_{_nextGlobalIndex++}";
+                    globals[index] = global;
+                    foreach (ISymbolDefinitionNode symbol in nodes[index].Contents.DefinedSymbols)
+                        _dataSymbolLocations[symbol] = (global, symbol.Offset);
+                }
+            }
+
+            void PlaceZeroSizedNode(int index, string global, int baseOffset)
+            {
+                globals[index] = global;
+                zeroSizedBaseOffsets[index] = baseOffset;
+                foreach (ISymbolDefinitionNode symbol in nodes[index].Contents.DefinedSymbols)
+                    _dataSymbolLocations[symbol] = (global, baseOffset + symbol.Offset);
             }
 
             for (int i = 0; i < nodes.Count; i++)
@@ -176,6 +229,16 @@ namespace ILCompiler.ObjectWriter
                 if (section.Type == SectionType.Executable)
                 {
                     EmitFunction(node, nodeContents);
+                }
+                else if (zeroSizedBaseOffsets[i] >= 0)
+                {
+                    foreach (ISymbolDefinitionNode symbol in nodeContents.DefinedSymbols)
+                    {
+                        int offset = zeroSizedBaseOffsets[i] + symbol.Offset;
+                        EmitDataAlias(GetSymbolName(symbol), globals[i], offset, hidden: true);
+                        if (_factory.GetSymbolAlternateName(symbol, out bool hidden) is { IsNull: false } alternateName)
+                            EmitDataAlias(QuoteName(alternateName.ToString()), globals[i], offset, hidden);
+                    }
                 }
                 else
                 {
@@ -349,6 +412,15 @@ namespace ILCompiler.ObjectWriter
         private void EmitData(ObjectNodeSection section, ObjectData data, string globalName)
         {
             byte[] bytes = (byte[])data.Data.Clone();
+
+            // ld64 splits sections into atoms at symbols and attaches a symbol at the end of a global to the atom
+            // that follows it, which it may then lay out elsewhere (e. g. a static base preceded by its class
+            // constructor context). Pad such globals so that every symbol stays within the data it belongs to. The
+            // other sections are laid out by the compiler and are not dead-stripped, so their atoms stay in order.
+            if (_factory.Target.IsApplePlatform && IsStandardSection(section) && Array.Exists(data.DefinedSymbols, s => s.Offset == bytes.Length))
+            {
+                Array.Resize(ref bytes, bytes.Length + 1);
+            }
 
             // Build the initializer as a packed struct of byte arrays and pointers.
             List<string> types = [];
@@ -525,8 +597,10 @@ namespace ILCompiler.ObjectWriter
             if (_factory.Target.IsApplePlatform)
             {
                 // Bootstrap locates module headers via section$start$__DATA$__modules.
+                // The contents of these sections are laid out by the compiler (e. g. the dehydrated data is
+                // rehydrated into "__hydrated" by offset), so ld64 must not dead-strip the unreferenced atoms.
                 string machSection = name.StartsWith("__", StringComparison.Ordinal) ? name : "__" + name.TrimStart('.');
-                return $"__DATA,{machSection}";
+                return $"__DATA,{machSection},regular,no_dead_strip";
             }
             if (_factory.Target.IsWindows || name.StartsWith('.') || name.StartsWith('_'))
             {
