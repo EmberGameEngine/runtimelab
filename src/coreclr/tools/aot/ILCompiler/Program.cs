@@ -495,6 +495,8 @@ namespace ILCompiler
             MetadataManagerOptions metadataOptions = default;
             if (Get(_command.Dehydrate))
                 metadataOptions |= MetadataManagerOptions.DehydrateData;
+            if (Get(_command.OmitCompositeTypeHashCodes)) // NAOT-LLVM
+                metadataOptions |= MetadataManagerOptions.OmitCompositeTypeHashCodes;
 
             MetadataManager metadataManager = new UsageBasedMetadataManager(
                     compilationGroup,

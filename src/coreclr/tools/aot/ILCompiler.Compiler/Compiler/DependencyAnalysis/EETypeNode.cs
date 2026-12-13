@@ -692,7 +692,9 @@ namespace ILCompiler.DependencyAnalysis
             // Number of interfaces will only be known later. Reserve the bytes for it.
             var interfaceCountReservation = objData.ReserveShort();
 
-            objData.EmitInt(_type.GetHashCode());
+            // NAOT-LLVM: the runtime computes the hash code of a composite type from its components when it's zero.
+            bool isCompositeType = (_type.HasInstantiation && !_type.IsGenericDefinition) || _type.IsArray || _type.IsPointer || _type.IsByRef;
+            objData.EmitInt(isCompositeType && factory.MetadataManager.OmitCompositeTypeHashCodes ? 0 : _type.GetHashCode());
 
             if (EmitVirtualSlots)
             {
