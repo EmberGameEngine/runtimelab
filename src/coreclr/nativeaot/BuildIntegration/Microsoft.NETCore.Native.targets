@@ -240,7 +240,9 @@ The .NET Foundation licenses this file to you under the MIT license.
         Otherwise pull it from the RuntimePackagePath.
       -->
       <_NETCoreAppRuntimePackPath Condition="'$(PublishAotUsingRuntimePack)' == 'true'">%(_NETCoreAppFrameworkReference.RuntimePackPath)/runtimes/$(RuntimeIdentifier)/</_NETCoreAppRuntimePackPath>
-      <_NETCoreAppRuntimePackPath Condition="'$(PublishAotUsingRuntimePack)' != 'true'">$(RuntimePackagePath)/runtimes/$(RuntimeIdentifier)/</_NETCoreAppRuntimePackPath>
+      <_LlvmRuntimeFolder>$(RuntimeIdentifier)</_LlvmRuntimeFolder>
+      <_LlvmRuntimeFolder Condition="'$(_targetArchitecture)' == 'wasm' and '$(WasmEnableThreads)' == 'true' and '$(_IlcReferencedAsPackage)' != 'false'">multithread.$(RuntimeIdentifier)</_LlvmRuntimeFolder>
+      <_NETCoreAppRuntimePackPath Condition="'$(PublishAotUsingRuntimePack)' != 'true'">$(RuntimePackagePath)/runtimes/$(_LlvmRuntimeFolder)/</_NETCoreAppRuntimePackPath>
       <IlcFrameworkPath Condition="'$(IlcFrameworkPath)' == ''">$(_NETCoreAppRuntimePackPath)\lib\</IlcFrameworkPath>
       <IlcFrameworkNativePath Condition="'$(IlcFrameworkNativePath)' == '' and '$(_llvmPackageLayout)' != 'true'">$(_NETCoreAppRuntimePackPath)\native\</IlcFrameworkNativePath>
       <IlcFrameworkNativePath Condition="'$(IlcFrameworkNativePath)' == '' and '$(_llvmPackageLayout)' == 'true'">$(_NETCoreAppRuntimePackPath)\native-hidden\</IlcFrameworkNativePath>

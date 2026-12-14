@@ -74,24 +74,6 @@ if (!$NoPublish)
     "<Project />" > (Join-Path $WorkDir "Directory.Build.props")
     "<Project />" > (Join-Path $WorkDir "Directory.Build.targets")
     "<Project />" > (Join-Path $WorkDir "Directory.Packages.props")
-    if ($Threads)
-    {
-        # The threaded runtime package keeps its files under "runtimes/multithread.wasi-wasm", where
-        # the build integration does not look, so use an unpacked copy laid out like the regular one.
-        $ThreadedPackage = Join-Path $PackagesPath "runtime.multithread.wasi-wasm.Microsoft.DotNet.ILCompiler.LLVM.$PackageVersion.nupkg"
-        $ThreadedRuntime = Join-Path $WorkDir "threaded-runtime"
-        Expand-Archive $ThreadedPackage $ThreadedRuntime
-        Move-Item (Join-Path $ThreadedRuntime "runtimes" "multithread.wasi-wasm") (Join-Path $ThreadedRuntime "runtimes" "wasi-wasm")
-        @"
-<Project>
-  <Target Name="UseThreadedRuntimePackage" AfterTargets="ImportRuntimeIlcPackageTarget">
-    <PropertyGroup>
-      <RuntimePackagePath>$ThreadedRuntime</RuntimePackagePath>
-    </PropertyGroup>
-  </Target>
-</Project>
-"@ > (Join-Path $WorkDir "Directory.Build.targets")
-    }
     @"
 <?xml version="1.0" encoding="utf-8"?>
 <configuration>

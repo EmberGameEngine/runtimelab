@@ -115,3 +115,25 @@ Both references must resolve to _the same version_; pin an exact version (for ex
 dotnet publish -r browser-wasm -c Release
 dotnet publish -r wasi-wasm -c Release
 ```
+
+## Managed threads on WebAssembly
+
+For a threaded build, add this property and target reference to the application, keeping
+the normal compiler and host references. Set `IlcLlvmPackageVersion` to the same published
+version for all three references. Publish with `-r browser-wasm` or `-r wasi-wasm`.
+
+```xml
+<PropertyGroup>
+  <WasmEnableThreads>true</WasmEnableThreads>
+</PropertyGroup>
+<ItemGroup>
+  <PackageReference Include="runtime.multithread.$(RuntimeIdentifier).Microsoft.DotNet.ILCompiler.LLVM"
+                    Version="$(IlcLlvmPackageVersion)" />
+</ItemGroup>
+```
+
+The RID stays unchanged. The build looks up the threaded runtime under
+`runtimes/multithread.<rid>`. Omitting the property and reference keeps the
+single-threaded runtime. Browser builds require shared memory and web workers,
+typically with COOP and COEP response headers. WASI builds use the preview 1
+threads sysroot and require a host implementing `wasi.thread-spawn`.

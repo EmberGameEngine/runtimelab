@@ -39,6 +39,8 @@
     <!-- NAOT-LLVM: upstream no longer defines the target package name; we still resolve our target package by it. -->
     <_targetPackageName>runtime.$(_originalTargetOS)-$(_targetArchitecture).Microsoft.DotNet.ILCompiler</_targetPackageName>
     <_targetPackageName Condition="'$(_targetsNonPortableSdkRid)' == 'true'">runtime.$(RuntimeIdentifier).Microsoft.DotNet.ILCompiler</_targetPackageName>
+    <!-- The package flavor changes, but the SDK and compiler must still see the ordinary RID. -->
+    <_targetPackageName Condition="'$(_targetArchitecture)' == 'wasm' and '$(WasmEnableThreads)' == 'true'">runtime.multithread.$(RuntimeIdentifier).Microsoft.DotNet.ILCompiler</_targetPackageName>
     <_targetPackageName Condition="'$(_llvmPackageLayout)' == 'true'">$(_targetPackageName).LLVM</_targetPackageName>
 
     <!-- Treat linux-musl and linux-bionic etc. as linux -->

@@ -9,12 +9,14 @@
 #   runtime.browser-wasm.Microsoft.DotNet.ILCompiler.LLVM   runtime and framework for browser-wasm
 #   runtime.wasi-wasm.Microsoft.DotNet.ILCompiler.LLVM      runtime and framework for wasi-wasm
 #
+#   runtime.multithread.<rid>.Microsoft.DotNet.ILCompiler.LLVM  optional browser-wasm and wasi-wasm threads
+#
 # Jobs:
 #   target                  per target, on Linux: the runtime and framework, the target package
 #   host-windows/-linux     per host OS: LLVM (cached), ILC and the LLVM RyuJit, the host packages
 #   smoke-windows/-linux    per host OS and target, after target and host-<os>: test-packages.ps1
 #   runtime-tests-...       per host OS and target, after target and host-<os>: src/tests/nativeaot
-#   target-<os>-threads     per target, on Linux: the runtime of a threaded build (WasmEnableThreads), not packaged
+#   target-<os>-threads     per target, on Linux: the separate threaded runtime package (WasmEnableThreads)
 #   runtime-tests-<os>-threads  after target-<os>-threads and host-linux: the threads smoke tests
 #   library-tests-linux     after target and host-linux: the library tests, one job per test project
 #   native-windows          after host-windows: the win-x64 native LLVM runtime packages and smoke tests;
@@ -1067,7 +1069,7 @@ jobs:
           retention-days: 7
 
   # The runtime of a threaded WASI build (WasmEnableThreads, wasi-threads), for the threads tests.
-  # It is not packaged.
+  # Package it separately from the single-threaded runtime.
   target-wasi-threads:
     name: wasi-wasm target (threads)
     needs: build-id
@@ -1076,6 +1078,7 @@ jobs:
     timeout-minutes: 180
     env:
       OFFICIAL_BUILD_ID: ${{ needs.build-id.outputs.id }}
+      VERSION_ARG: ${{ needs.build-id.outputs.version-arg }}
     defaults:
       run:
         shell: bash
@@ -1093,7 +1096,20 @@ jobs:
           install-dir: ${{ runner.temp }}/wasm-tools
 
       - name: Build the threaded wasi-wasm runtime and libraries
-        run: ./build.sh clr.aot+libs -a wasm -os wasi -c $BUILD_CONFIG /p:WasmEnableThreads=true /p:OfficialBuildId=$OFFICIAL_BUILD_ID
+        run: ./build.sh clr.aot+libs -a wasm -os wasi -c $BUILD_CONFIG /p:WasmEnableThreads=true /p:OfficialBuildId=$OFFICIAL_BUILD_ID $VERSION_ARG
+
+      - name: Build the threaded runtime package
+        run: ./build.sh nativeaot.packages -a wasm -os wasi -c $BUILD_CONFIG /p:WasmEnableThreads=true /p:OfficialBuildId=$OFFICIAL_BUILD_ID $VERSION_ARG
+
+      - name: Upload the threaded runtime package
+        uses: actions/upload-artifact@v4
+        with:
+          name: target-wasi-wasm-threads
+          path: |
+            artifacts/packages/${{ env.BUILD_CONFIG }}/Shipping/runtime.multithread.wasi-wasm.Microsoft.DotNet.ILCompiler.LLVM.*.nupkg
+            !artifacts/packages/${{ env.BUILD_CONFIG }}/Shipping/*.symbols.nupkg
+          if-no-files-found: error
+          retention-days: 14
 
       - name: Archive the in-tree build
         run: tar -cf artifacts/bin.tar artifacts/bin
@@ -1209,7 +1225,7 @@ jobs:
           retention-days: 7
 
   # The runtime of a threaded browser build (WasmEnableThreads, Emscripten pthreads on web workers), for the
-  # threads tests. It is not packaged.
+  # threads tests. Package it separately from the single-threaded runtime.
   target-browser-threads:
     name: browser-wasm target (threads)
     needs: build-id
@@ -1218,6 +1234,7 @@ jobs:
     timeout-minutes: 180
     env:
       OFFICIAL_BUILD_ID: ${{ needs.build-id.outputs.id }}
+      VERSION_ARG: ${{ needs.build-id.outputs.version-arg }}
     defaults:
       run:
         shell: bash
@@ -1235,7 +1252,20 @@ jobs:
           install-dir: ${{ runner.temp }}/wasm-tools
 
       - name: Build the threaded browser-wasm runtime and libraries
-        run: ./build.sh clr.aot+libs -a wasm -os browser -c $BUILD_CONFIG /p:WasmEnableThreads=true /p:OfficialBuildId=$OFFICIAL_BUILD_ID
+        run: ./build.sh clr.aot+libs -a wasm -os browser -c $BUILD_CONFIG /p:WasmEnableThreads=true /p:OfficialBuildId=$OFFICIAL_BUILD_ID $VERSION_ARG
+
+      - name: Build the threaded runtime package
+        run: ./build.sh nativeaot.packages -a wasm -os browser -c $BUILD_CONFIG /p:WasmEnableThreads=true /p:OfficialBuildId=$OFFICIAL_BUILD_ID $VERSION_ARG
+
+      - name: Upload the threaded runtime package
+        uses: actions/upload-artifact@v4
+        with:
+          name: target-browser-wasm-threads
+          path: |
+            artifacts/packages/${{ env.BUILD_CONFIG }}/Shipping/runtime.multithread.browser-wasm.Microsoft.DotNet.ILCompiler.LLVM.*.nupkg
+            !artifacts/packages/${{ env.BUILD_CONFIG }}/Shipping/*.symbols.nupkg
+          if-no-files-found: error
+          retention-days: 14
 
       - name: Archive the in-tree build
         run: tar -cf artifacts/bin.tar artifacts/bin
@@ -1457,11 +1487,12 @@ jobs:
 
   publish:
     name: Publish to GitHub Packages
-    needs: [target, host-windows, host-linux, smoke-windows, smoke-linux]
+    needs: [target, target-wasi-threads, target-browser-threads, host-windows, host-linux, smoke-windows, smoke-linux]
     # The Linux host package is optional for nightly builds: publish the rest even if its build or tests failed
     # or were skipped. A release has to be complete.
     if: >-
       always() &&
+      needs.target-wasi-threads.result == 'success' && needs.target-browser-threads.result == 'success' &&
       needs.target.result == 'success' && needs.host-windows.result == 'success' && needs.smoke-windows.result == 'success' &&
       (github.ref_type != 'tag' || needs.smoke-linux.result == 'success') &&
       ((github.event_name == 'push' && (github.ref == 'refs/heads/feature/NativeAOT-LLVM' || github.ref_type == 'tag')) ||
@@ -1513,7 +1544,8 @@ jobs:
           add downloads/host-win-x64/*.nupkg
           add downloads/host-linux-x64/runtime.linux-x64.*.nupkg
           for id in Microsoft.DotNet.ILCompiler.LLVM runtime.win-x64.Microsoft.DotNet.ILCompiler.LLVM \
-                    runtime.browser-wasm.Microsoft.DotNet.ILCompiler.LLVM runtime.wasi-wasm.Microsoft.DotNet.ILCompiler.LLVM; do
+                    runtime.browser-wasm.Microsoft.DotNet.ILCompiler.LLVM runtime.wasi-wasm.Microsoft.DotNet.ILCompiler.LLVM \
+                    runtime.multithread.browser-wasm.Microsoft.DotNet.ILCompiler.LLVM runtime.multithread.wasi-wasm.Microsoft.DotNet.ILCompiler.LLVM; do
             matches=(packages/"$id".[0-9]*.nupkg)
             if [ ${#matches[@]} -ne 1 ]; then
               echo "::error::Expected one $id package, found ${#matches[@]}"
