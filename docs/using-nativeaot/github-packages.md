@@ -18,7 +18,7 @@ The following packages are published, all with the same version:
 | `runtime.browser-wasm.Microsoft.DotNet.ILCompiler.LLVM` | The runtime and framework libraries for `browser-wasm` |
 | `runtime.wasi-wasm.Microsoft.DotNet.ILCompiler.LLVM` | The runtime and framework libraries for `wasi-wasm` |
 
-The [ARM64 workflow](../../.github/workflows/nativeaot-llvm-arm64.yml) builds Linux ARM64 and Apple silicon compilers on hosted runners using the same commit, version and build ID. After browser and WASI tests pass, it publishes both host packages to GitHub Packages and attaches them to the corresponding tagged release. They can appear after the x64 packages. To backfill a release, run the ARM64 workflow with the original push run ID and enable publication.
+The [ARM64 workflow](../../.github/workflows/nativeaot-llvm-arm64.yml) builds Linux ARM64 and Apple silicon compilers on hosted runners using the same commit, version and build ID. Each platform runs browser and WASI tests on the same runner that built its compiler. Each passing host publishes independently to GitHub Packages and the corresponding tagged release. They can appear after the x64 packages. To backfill a release, run the ARM64 workflow with the original push run ID and enable publication. To retest previously built binaries, also set `host-run-id` to an ARM64 workflow run with both host artifacts for that version and commit.
 
 ## Releases and nightly builds
 

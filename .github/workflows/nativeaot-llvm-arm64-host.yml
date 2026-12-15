@@ -1,0 +1,251 @@
+# Each platform keeps the same runner through both tests. Only its publish job can write.
+name: NativeAOT-LLVM ARM64 host
+on:
+  workflow_call:
+    inputs:
+      rid: { type: string, required: true }
+      run-id: { type: string, required: true }
+      host-run-id: { type: string }
+      sha: { type: string, required: true }
+      build-id: { type: string, required: true }
+      version-arg: { type: string }
+      tag: { type: string }
+      publish: { type: boolean, default: false }
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: 1
+  DOTNET_NOLOGO: 1
+  NUGET_XMLDOC_MODE: skip
+  BUILD_CONFIG: Release
+
+jobs:
+  test:
+    name: Build and test ${{ inputs.rid }}
+    runs-on: ${{ inputs.rid == 'linux-arm64' && 'ubuntu-24.04-arm' || 'macos-26' }}
+    timeout-minutes: 300
+    env:
+      OFFICIAL_BUILD_ID: ${{ inputs.build-id }}
+      VERSION_ARG: ${{ inputs.version-arg }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.sha }}
+          fetch-depth: 1
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '11.0.x'
+      - name: Install build prerequisites
+        shell: bash
+        run: |
+          case "$(uname -m)" in arm64|aarch64) ;; *) exit 1 ;; esac
+          if ! command -v pwsh; then
+            cd "$RUNNER_TEMP"
+            dotnet tool install --tool-path "$RUNNER_TEMP/powershell" PowerShell --version 7.6.0
+            echo "$RUNNER_TEMP/powershell" >> "$GITHUB_PATH"
+          fi
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            sudo apt-get update -q
+            sudo apt-get install -y cmake clang llvm lld ninja-build libicu-dev libssl-dev libkrb5-dev zlib1g-dev liblttng-ust-dev libunwind-dev
+          elif ! command -v ninja; then
+            brew install ninja
+          fi
+
+      - name: Restore LLVM
+        if: inputs.host-run-id == ''
+        id: llvm-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/llvm
+          key: llvm-${{ inputs.rid }}${{ runner.os == 'macOS' && '-26' || '' }}-release-${{ hashFiles('eng/pipelines/runtimelab/install-llvm.ps1') }}
+
+      - name: Build LLVM
+        if: inputs.host-run-id == '' && steps.llvm-cache.outputs.cache-hit != 'true'
+        run: |
+          pwsh ./eng/pipelines/runtimelab/install-llvm.ps1 -CI -CloneDir "$RUNNER_TEMP/llvm" -Configs Release -Arch arm64
+          cd "$RUNNER_TEMP/llvm/llvm-project"
+          find . -mindepth 1 -maxdepth 1 ! -name llvm ! -name cmake ! -name third-party ! -name build-release -exec rm -rf {} +
+
+      - name: Save LLVM
+        if: inputs.host-run-id == '' && steps.llvm-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/llvm
+          key: ${{ steps.llvm-cache.outputs.cache-primary-key }}
+
+      - name: Set the LLVM environment
+        if: inputs.host-run-id == ''
+        run: |
+          LLVM_CMAKE_CONFIG="$RUNNER_TEMP/llvm/llvm-project/build-release/lib/cmake/llvm"
+          test -f "$LLVM_CMAKE_CONFIG/LLVMConfig.cmake"
+          echo "LLVM_CMAKE_CONFIG=$LLVM_CMAKE_CONFIG" >> "$GITHUB_ENV"
+          echo "LLVM_DIR=$LLVM_CMAKE_CONFIG" >> "$GITHUB_ENV"
+
+      - name: Build the ILC and RyuJit cross-compilers
+        if: inputs.host-run-id == ''
+        run: ./build.sh clr.llvmjit+clr.aot -a arm64 -c $BUILD_CONFIG /p:OfficialBuildId=$OFFICIAL_BUILD_ID $VERSION_ARG
+
+      - name: Build the host packages
+        if: inputs.host-run-id == ''
+        run: ./build.sh nativeaot.packages -a arm64 -c $BUILD_CONFIG /p:OfficialBuildId=$OFFICIAL_BUILD_ID $VERSION_ARG
+
+      - name: Collect the host and integration packages
+        if: inputs.host-run-id == ''
+        run: |
+          set -euo pipefail
+          mkdir -p packages
+          cd "artifacts/packages/$BUILD_CONFIG/Shipping"
+          for file in Microsoft.DotNet.ILCompiler.LLVM.*.nupkg runtime.${{ inputs.rid }}.Microsoft.DotNet.ILCompiler.LLVM.*.nupkg; do
+            if [[ "$file" != *.symbols.nupkg ]]; then cp "$file" "$GITHUB_WORKSPACE/packages/"; fi
+          done
+
+      - name: Restore previously built host packages
+        if: inputs.host-run-id != ''
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.host-run-id }}
+          name: host-${{ inputs.rid }}
+          path: packages
+
+      - name: Download both targets from the original build
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.run-id }}
+          pattern: target-*-wasm
+          merge-multiple: true
+          path: packages
+
+      - name: Verify the package identities, versions and source commit
+        env:
+          SHA: ${{ inputs.sha }}
+          RID: ${{ inputs.rid }}
+        run: |
+          python3 - <<'PY'
+          import os, pathlib, xml.etree.ElementTree as ET, zipfile
+          suffix = 'Microsoft.DotNet.ILCompiler.LLVM'
+          expected = {p + suffix for p in ('', 'runtime.' + os.environ['RID'] + '.', 'runtime.browser-wasm.', 'runtime.wasi-wasm.')}
+          versions = set()
+          for path in pathlib.Path('packages').glob('*.nupkg'):
+              with zipfile.ZipFile(path) as package:
+                  spec = ET.fromstring(package.read(next(n for n in package.namelist() if n.endswith('.nuspec'))))
+              name = spec.find('.//{*}id').text
+              version = spec.find('.//{*}version').text
+              if spec.find('.//{*}repository').get('commit') != os.environ['SHA'] or path.name != f'{name}.{version}.nupkg':
+                  raise SystemExit(f'Wrong source or file name for {path}')
+              expected.remove(name)
+              versions.add(version)
+          if expected or len(versions) != 1:
+              raise SystemExit(f'Missing packages {expected} or mixed versions {versions}')
+          PY
+
+      - name: Save the host packages for publication or a retry
+        uses: actions/upload-artifact@v4
+        with:
+          name: host-${{ inputs.rid }}
+          path: |
+            packages/Microsoft.DotNet.ILCompiler.LLVM.*.nupkg
+            packages/runtime.${{ inputs.rid }}.Microsoft.DotNet.ILCompiler.LLVM.*.nupkg
+          overwrite: true
+          if-no-files-found: error
+          retention-days: 14
+
+      # Linux ARM64 runners have no system Chrome. Resolve the matching native binary
+      # before emsdk changes PATH. The test harness consumes CHROME_PATH directly.
+      - name: Install Chromium for the browser smoke tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          if [[ "$RUNNER_OS" == macOS && -x "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" ]]; then
+            echo "CHROME_PATH=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" >> "$GITHUB_ENV"
+          else
+            npm install --prefix "$RUNNER_TEMP/browser" --no-audit --no-fund --ignore-scripts playwright@1.66.0
+            cd "$RUNNER_TEMP/browser"
+            node node_modules/playwright/cli.js install chromium --no-shell --with-deps
+            chrome=$(node -p "require('playwright').chromium.executablePath()")
+            "$chrome" --version
+            echo "CHROME_PATH=$chrome" >> "$GITHUB_ENV"
+          fi
+      - uses: ./.github/actions/install-wasm-tools
+        with:
+          target-os: browser
+          install-dir: ${{ runner.temp }}/browser-tools
+          test-tools: 'true'
+      - uses: ./.github/actions/install-wasm-tools
+        with:
+          target-os: wasi
+          install-dir: ${{ runner.temp }}/wasi-tools
+          test-tools: 'true'
+
+      - name: Test browser and WASI packages including runtime async
+        shell: pwsh
+        run: |
+          foreach ($target in 'browser', 'wasi') {
+            $test = './eng/pipelines/runtimelab/test-packages.ps1'
+            & $test -TargetOS $target -PackagesPath packages
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            & $test -TargetOS $target -PackagesPath packages -Test runtime-async-test -AppConfig Debug
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            & $test -TargetOS $target -PackagesPath packages -Test runtime-async-test -AppConfig Release
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            & $test -TargetOS $target -PackagesPath packages -Test runtime-async-test -AppConfig Release -GcStress
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+
+      - name: Upload the build logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: logs-host-${{ inputs.rid }}
+          path: |
+            artifacts/log/**
+            artifacts/naot-llvm-*/**/*.binlog
+          retention-days: 7
+
+  publish:
+    name: Publish ${{ inputs.rid }}
+    needs: test
+    if: inputs.publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: host-${{ inputs.rid }}
+          path: downloads
+      - name: Publish the tested compiler package
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
+          RID: ${{ inputs.rid }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          packages=(downloads/runtime."$RID".Microsoft.DotNet.ILCompiler.LLVM.[0-9]*.nupkg)
+          if [ ${#packages[@]} -ne 1 ]; then
+            echo "::error::Expected one $RID host package, found ${#packages[@]}"
+            exit 1
+          fi
+          dotnet nuget push "${packages[0]}" \
+            --source "https://nuget.pkg.github.com/${{ github.repository_owner }}/index.json" \
+            --api-key "$GH_TOKEN" --skip-duplicate
+          if [[ -n "$TAG" ]]; then
+            # Keep the original bytes of an already published package on a partial rerun.
+            gh release view "$TAG" --json assets --jq '.assets[].name' > assets
+            if ! grep -Fxq "$(basename "${packages[0]}")" assets; then
+              gh release upload "$TAG" "${packages[0]}"
+            fi
+          fi
