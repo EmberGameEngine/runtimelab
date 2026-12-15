@@ -289,6 +289,15 @@ namespace ILCompiler
             if (_orderedMethods != null && _orderedMethods.Contains(NodeFactory.NameMangler.GetMangledMethodName(method)))
                 return 0;
 
+            // With method partitioning a large type no longer serializes codegen and Clang work on
+            // one module. The mangled name includes signatures and generic instantiations and is
+            // independent of discovery order. Keep type locality by default for debug line changes.
+            if (Options.PartitionByMethod)
+            {
+                return (int)(Hash(2166136261, NodeFactory.NameMangler.GetMangledMethodName(method).AsSpan())
+                    % (uint)_moduleCount);
+            }
+
             // Keep the methods of a type together, along with its nested types (lambdas, state machines) and the methods
             // of an instantiation of it. An edit to a source file, which moves the line numbers in the debug info of the
             // methods after it, then changes few modules.

@@ -166,6 +166,14 @@ namespace ILCompiler
                             _ => throw new ArgumentException("Invalid LlvmExceptionHandlingModel value")
                         };
                         break;
+                    case "LlvmModulePartition":
+                        PartitionByMethod = value switch
+                        {
+                            "type" => false,
+                            "method" => true,
+                            _ => throw new ArgumentException("LlvmModulePartition must be 'type' or 'method'")
+                        };
+                        break;
                     case "MaxLlvmModuleCount":
                         MaxLlvmModuleCount = int.Parse(value);
                         if (MaxLlvmModuleCount < 1)
@@ -192,6 +200,8 @@ namespace ILCompiler
         public string DataLayout { get; private set; }
         public string Target { get; private set; }
         public CorInfoLlvmEHModel ExceptionHandlingModel { get; private set; }
+
+        public bool PartitionByMethod { get; private set; }
 
         // The number of modules (more precisely, the number of groups of types that the methods are split into). Many
         // small modules let the native build recompile only the ones that an edit changed. Zero means that the compilation

@@ -451,6 +451,7 @@ The .NET Foundation licenses this file to you under the MIT license.
       <IlcArg Condition="'$(IlcLlvmDataLayout)' != ''" Include="--codegenopt:DataLayout=$(IlcLlvmDataLayout)" />
       <!-- NAOT-LLVM: debugging aid, "bitcode" or "wasm" selects how the data is written. -->
       <IlcArg Condition="'$(IlcLlvmObjectWriter)' != ''" Include="--codegenopt:ObjectWriter=$(IlcLlvmObjectWriter)" />
+      <IlcArg Condition="'$(IlcLlvmModulePartition)' != ''" Include="--codegenopt:LlvmModulePartition=$(IlcLlvmModulePartition)" />
       <IlcArg Condition="'$(IlcMaxLlvmModuleCount)' != ''" Include="--codegenopt:MaxLlvmModuleCount=$(IlcMaxLlvmModuleCount)" />
       <IlcArg Condition="'$(IlcWasmGlobalBase)' != ''" Include="--wasm-global-base:$(IlcWasmGlobalBase)" />
       <!-- NAOT-LLVM: leave the hash codes of generic instantiations, arrays, pointers and byrefs out of their MethodTables (computed at runtime); they don't compress. -->
