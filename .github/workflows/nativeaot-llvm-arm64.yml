@@ -11,6 +11,10 @@ on:
       run-id:
         description: The NativeAOT-LLVM run to build the package for (a push run)
         required: true
+      host-run-id:
+        description: Optional previous ARM64 run with host artifacts to retest for this exact build
+        required: false
+        type: string
       publish:
         description: Publish the package to GitHub Packages
         type: boolean
@@ -24,12 +28,6 @@ permissions:
 concurrency:
   group: nativeaot-llvm-arm64-${{ github.event.workflow_run.id || inputs.run-id }}
   cancel-in-progress: false
-
-env:
-  DOTNET_CLI_TELEMETRY_OPTOUT: 1
-  DOTNET_NOLOGO: 1
-  NUGET_XMLDOC_MODE: skip
-  BUILD_CONFIG: Release
 
 jobs:
   plan:
@@ -51,6 +49,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          HOST_RUN_ID: ${{ inputs.host-run-id }}
           RUN_ID: ${{ github.event.workflow_run.id || inputs.run-id }}
         run: |
           set -euo pipefail
@@ -68,6 +67,13 @@ jobs:
             echo "Both ARM64 packages are already published."
             exit 0
           fi
+          if [[ -n "$HOST_RUN_ID" ]]; then
+            [[ "$HOST_RUN_ID" =~ ^[0-9]+$ ]]
+            gh api "repos/$GH_REPO/actions/runs/$HOST_RUN_ID" | jq -e --arg repo "$GH_REPO" '
+              .head_repository.full_name == $repo and .head_branch == "feature/NativeAOT-LLVM" and
+              .path == ".github/workflows/nativeaot-llvm-arm64.yml" and
+              (.event == "workflow_dispatch" or .event == "workflow_run")'
+          fi
           gh run download "$RUN_ID" --name build-id --dir build-id
           version_arg=$(tr -d ' \r\n' < build-id/version-arg)
           echo "run-id=$RUN_ID" >> "$GITHUB_OUTPUT"
@@ -80,240 +86,23 @@ jobs:
           fi
 
   host:
-    name: ${{ matrix.rid }} host
     needs: plan
     if: needs.plan.outputs.sha != ''
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-15, ubuntu-24.04-arm]
-        include:
-          - os: macos-15
-            rid: osx-arm64
-          - os: ubuntu-24.04-arm
-            rid: linux-arm64
-    timeout-minutes: 300
-    env:
-      OFFICIAL_BUILD_ID: ${{ needs.plan.outputs.build-id }}
-      VERSION_ARG: ${{ needs.plan.outputs.version-arg }}
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ needs.plan.outputs.sha }}
-          fetch-depth: 1
-          persist-credentials: false
-
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: '11.0.x'
-      - name: Install build prerequisites
-        shell: bash
-        run: |
-          case "$(uname -m)" in arm64|aarch64) ;; *) exit 1 ;; esac
-          if ! command -v pwsh; then
-            cd "$RUNNER_TEMP"
-            dotnet tool install --tool-path "$RUNNER_TEMP/powershell" PowerShell --version 7.6.0
-            echo "$RUNNER_TEMP/powershell" >> "$GITHUB_PATH"
-          fi
-          if [[ "$RUNNER_OS" == Linux ]]; then
-            sudo apt-get update -q
-            sudo apt-get install -y cmake clang llvm lld ninja-build libicu-dev libssl-dev libkrb5-dev zlib1g-dev liblttng-ust-dev libunwind-dev
-          elif ! command -v ninja; then
-            brew install ninja
-          fi
-
-      - name: Restore LLVM
-        id: llvm-cache
-        uses: actions/cache/restore@v4
-        with:
-          path: ${{ runner.temp }}/llvm
-          key: llvm-${{ matrix.rid }}-release-${{ hashFiles('eng/pipelines/runtimelab/install-llvm.ps1') }}
-
-      - name: Build LLVM
-        if: steps.llvm-cache.outputs.cache-hit != 'true'
-        run: |
-          pwsh ./eng/pipelines/runtimelab/install-llvm.ps1 -CI -CloneDir "$RUNNER_TEMP/llvm" -Configs Release -Arch arm64
-          cd "$RUNNER_TEMP/llvm/llvm-project"
-          find . -mindepth 1 -maxdepth 1 ! -name llvm ! -name cmake ! -name third-party ! -name build-release -exec rm -rf {} +
-
-      - name: Save LLVM
-        if: steps.llvm-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: ${{ runner.temp }}/llvm
-          key: ${{ steps.llvm-cache.outputs.cache-primary-key }}
-
-      - name: Set the LLVM environment
-        run: |
-          LLVM_CMAKE_CONFIG="$RUNNER_TEMP/llvm/llvm-project/build-release/lib/cmake/llvm"
-          test -f "$LLVM_CMAKE_CONFIG/LLVMConfig.cmake"
-          echo "LLVM_CMAKE_CONFIG=$LLVM_CMAKE_CONFIG" >> "$GITHUB_ENV"
-          echo "LLVM_DIR=$LLVM_CMAKE_CONFIG" >> "$GITHUB_ENV"
-
-      - name: Build the ILC and RyuJit cross-compilers
-        run: ./build.sh clr.llvmjit+clr.aot -a arm64 -c $BUILD_CONFIG /p:OfficialBuildId=$OFFICIAL_BUILD_ID $VERSION_ARG
-
-      - name: Build the host packages
-        run: ./build.sh nativeaot.packages -a arm64 -c $BUILD_CONFIG /p:OfficialBuildId=$OFFICIAL_BUILD_ID $VERSION_ARG
-
-      # The build integration package is included for the test jobs; the published one is the one of the
-      # NativeAOT-LLVM run.
-      - name: Upload the host packages
-        uses: actions/upload-artifact@v4
-        with:
-          name: host-${{ matrix.rid }}
-          path: |
-            artifacts/packages/${{ env.BUILD_CONFIG }}/Shipping/Microsoft.DotNet.ILCompiler.LLVM.*.nupkg
-            artifacts/packages/${{ env.BUILD_CONFIG }}/Shipping/runtime.${{ matrix.rid }}.Microsoft.DotNet.ILCompiler.LLVM.*.nupkg
-            !artifacts/packages/${{ env.BUILD_CONFIG }}/Shipping/*.symbols.nupkg
-          if-no-files-found: error
-          retention-days: 14
-
-      - name: Upload the build logs
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: logs-host-${{ matrix.rid }}
-          path: artifacts/log/**
-          retention-days: 7
-
-  # Publishes a small application against the packages, the way a user's project consumes them, and runs it.
-  smoke:
-    name: ${{ matrix.target_os }}-wasm smoke test (${{ matrix.rid }} host)
-    needs: [plan, host]
-    timeout-minutes: 60
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-15, ubuntu-24.04-arm]
-        target_os: [browser, wasi]
-        include:
-          - os: macos-15
-            rid: osx-arm64
-          - os: ubuntu-24.04-arm
-            rid: linux-arm64
-    env:
-      TARGET_OS: ${{ matrix.target_os }}
-    defaults:
-      run:
-        shell: pwsh
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ needs.plan.outputs.sha }}
-          fetch-depth: 1
-          persist-credentials: false
-
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: '11.0.x'
-      - name: Check host and install PowerShell if needed
-        shell: bash
-        run: |
-          case "$(uname -m)" in arm64|aarch64) ;; *) exit 1 ;; esac
-          if ! command -v pwsh; then
-            cd "$RUNNER_TEMP"
-            dotnet tool install --tool-path "$RUNNER_TEMP/powershell" PowerShell --version 7.6.0
-            echo "$RUNNER_TEMP/powershell" >> "$GITHUB_PATH"
-          fi
-      # Linux ARM64 runners have no system Chrome. Resolve the matching native binary
-      # before emsdk changes PATH. The test harness consumes CHROME_PATH directly.
-      - name: Install Chromium for the browser smoke tests
-        if: matrix.target_os == 'browser'
-        shell: bash
-        run: |
-          set -euo pipefail
-          cd "$RUNNER_TEMP"
-          if [[ "$RUNNER_OS" == macOS && -x "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" ]]; then
-            echo "CHROME_PATH=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" >> "$GITHUB_ENV"
-          else
-            npm install --prefix "$RUNNER_TEMP/browser" --no-audit --no-fund --ignore-scripts playwright@1.66.0
-            cd "$RUNNER_TEMP/browser"
-            node node_modules/playwright/cli.js install chromium --no-shell --with-deps
-            chrome=$(node -p "require('playwright').chromium.executablePath()")
-            "$chrome" --version
-            echo "CHROME_PATH=$chrome" >> "$GITHUB_ENV"
-          fi
-      - uses: ./.github/actions/install-wasm-tools
-        with:
-          target-os: ${{ matrix.target_os }}
-          install-dir: ${{ runner.temp }}/wasm-tools
-          test-tools: 'true'
-
-      - name: Download the host packages
-        uses: actions/download-artifact@v4
-        with:
-          name: host-${{ matrix.rid }}
-          path: packages
-
-      - name: Download the target package
-        uses: actions/download-artifact@v4
-        with:
-          name: target-${{ matrix.target_os }}-wasm
-          github-token: ${{ github.token }}
-          run-id: ${{ needs.plan.outputs.run-id }}
-          path: packages
-
-      - name: Smoke test the packages
-        run: ./eng/pipelines/runtimelab/test-packages.ps1 -TargetOS $env:TARGET_OS -PackagesPath packages
-
-      - name: Test runtime async
-        run: |
-          ./eng/pipelines/runtimelab/test-packages.ps1 -TargetOS $env:TARGET_OS -PackagesPath packages -Test runtime-async-test -AppConfig Debug
-          ./eng/pipelines/runtimelab/test-packages.ps1 -TargetOS $env:TARGET_OS -PackagesPath packages -Test runtime-async-test -AppConfig Release
-          ./eng/pipelines/runtimelab/test-packages.ps1 -TargetOS $env:TARGET_OS -PackagesPath packages -Test runtime-async-test -AppConfig Release -GcStress
-
-      - name: Upload the logs
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: logs-smoke-${{ matrix.rid }}-${{ matrix.target_os }}
-          path: artifacts/naot-llvm-*/**/*.binlog
-          retention-days: 7
-
-  publish:
-    name: Publish ${{ matrix.rid }}
-    needs: [plan, smoke]
-    if: github.event_name == 'workflow_run' || inputs.publish
-    runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
         rid: [osx-arm64, linux-arm64]
     permissions:
       contents: write
+      actions: read
       packages: write
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: host-${{ matrix.rid }}
-          path: downloads
-      - name: Publish the tested compiler package
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          TAG: ${{ needs.plan.outputs.tag }}
-          RID: ${{ matrix.rid }}
-        run: |
-          set -euo pipefail
-          shopt -s nullglob
-          packages=(downloads/runtime."$RID".Microsoft.DotNet.ILCompiler.LLVM.[0-9]*.nupkg)
-          if [ ${#packages[@]} -ne 1 ]; then
-            echo "::error::Expected one $RID host package, found ${#packages[@]}"
-            exit 1
-          fi
-          dotnet nuget push "${packages[0]}" \
-            --source "https://nuget.pkg.github.com/${{ github.repository_owner }}/index.json" \
-            --api-key "$GH_TOKEN" --skip-duplicate
-          if [[ -n "$TAG" ]]; then
-            # Keep the original bytes of an already published package on a partial rerun.
-            gh release view "$TAG" --json assets --jq '.assets[].name' > assets
-            if ! grep -Fxq "$(basename "${packages[0]}")" assets; then
-              gh release upload "$TAG" "${packages[0]}"
-            fi
-          fi
+    uses: ./.github/workflows/nativeaot-llvm-arm64-host.yml
+    with:
+      rid: ${{ matrix.rid }}
+      run-id: ${{ needs.plan.outputs.run-id }}
+      host-run-id: ${{ inputs.host-run-id || '' }}
+      sha: ${{ needs.plan.outputs.sha }}
+      build-id: ${{ needs.plan.outputs.build-id }}
+      version-arg: ${{ needs.plan.outputs.version-arg }}
+      tag: ${{ needs.plan.outputs.tag }}
+      publish: ${{ github.event_name == 'workflow_run' || inputs.publish }}
