@@ -221,6 +221,24 @@ jobs:
             dotnet tool install --tool-path "$RUNNER_TEMP/powershell" PowerShell --version 7.6.0
             echo "$RUNNER_TEMP/powershell" >> "$GITHUB_PATH"
           fi
+      # Linux ARM64 runners have no system Chrome. Resolve the matching native binary
+      # before emsdk changes PATH. The test harness consumes CHROME_PATH directly.
+      - name: Install Chromium for the browser smoke tests
+        if: matrix.target_os == 'browser'
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          if [[ "$RUNNER_OS" == macOS && -x "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" ]]; then
+            echo "CHROME_PATH=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" >> "$GITHUB_ENV"
+          else
+            npm install --prefix "$RUNNER_TEMP/browser" --no-audit --no-fund --ignore-scripts playwright@1.66.0
+            cd "$RUNNER_TEMP/browser"
+            node node_modules/playwright/cli.js install chromium --no-shell --with-deps
+            chrome=$(node -p "require('playwright').chromium.executablePath()")
+            "$chrome" --version
+            echo "CHROME_PATH=$chrome" >> "$GITHUB_ENV"
+          fi
       - uses: ./.github/actions/install-wasm-tools
         with:
           target-os: ${{ matrix.target_os }}
