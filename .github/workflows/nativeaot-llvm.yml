@@ -24,8 +24,8 @@
 #   publish                 after target, the host jobs and the smoke tests (not the runtime tests);
 #                           for a tag also the GitHub release
 #
-# The osx-arm64 host package is built, tested and published by the NativeAOT-LLVM macOS workflow
-# (nativeaot-llvm-macos.yml) after a push run of this one, on a self-hosted Mac.
+# The ARM64 workflow builds, tests and publishes the Linux and macOS host packages
+# (nativeaot-llvm-arm64.yml) after a successful push run of this workflow.
 #
 # The target packages do not depend on the host OS, so they are built once, on Linux. The host
 # packages are built once per host OS. Every host package is then tested against every target

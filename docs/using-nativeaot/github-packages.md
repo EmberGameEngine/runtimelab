@@ -13,11 +13,12 @@ The following packages are published, all with the same version:
 | `Microsoft.DotNet.ILCompiler.LLVM` | Build integration (MSBuild targets) |
 | `runtime.win-x64.Microsoft.DotNet.ILCompiler.LLVM` | The compiler (ILC and the LLVM RyuJit) for Windows x64 build machines |
 | `runtime.linux-x64.Microsoft.DotNet.ILCompiler.LLVM` | The compiler for Linux x64 build machines |
+| `runtime.linux-arm64.Microsoft.DotNet.ILCompiler.LLVM` | The compiler for Linux arm64 build machines |
 | `runtime.osx-arm64.Microsoft.DotNet.ILCompiler.LLVM` | The compiler for macOS arm64 (Apple silicon) build machines |
 | `runtime.browser-wasm.Microsoft.DotNet.ILCompiler.LLVM` | The runtime and framework libraries for `browser-wasm` |
 | `runtime.wasi-wasm.Microsoft.DotNet.ILCompiler.LLVM` | The runtime and framework libraries for `wasi-wasm` |
 
-The `osx-arm64` package is built on a self-hosted Mac by a [separate workflow](../../.github/workflows/nativeaot-llvm-macos.yml), after the other packages are published, and is added to the GitHub release of a tag. It can therefore appear later than the rest, and a version is missing when the Mac was not available for it.
+The [ARM64 workflow](../../.github/workflows/nativeaot-llvm-arm64.yml) builds Linux ARM64 and Apple silicon compilers on hosted runners using the same commit, version and build ID. After browser and WASI tests pass, it publishes both host packages to GitHub Packages and attaches them to the corresponding tagged release. They can appear after the x64 packages. To backfill a release, run the ARM64 workflow with the original push run ID and enable publication.
 
 ## Releases and nightly builds
 
