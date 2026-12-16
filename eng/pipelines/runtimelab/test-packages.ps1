@@ -160,7 +160,9 @@ function Test-Application([string]$SourceName, [string]$ProjectName, [string]$En
 # directory has: the output of the linker, with the files next to it that it links.
 function Test-PublishedFiles([string]$SourceName, [string]$ProjectName, [string[]]$PublishArgs, [string[]]$ExpectedFiles)
 {
-    $AppDir = Join-Path $WorkDir "files-$SourceName"
+    # Each case has a directory of its own: the intermediate output of a build with another output type must not be reused.
+    $script:PublishedFilesCase++
+    $AppDir = Join-Path $WorkDir "files-$SourceName-$($script:PublishedFilesCase)"
     New-Item -ItemType Directory -Force $AppDir | Out-Null
     Copy-Item -Recurse -Force (Join-Path $PSScriptRoot $SourceName "*") $AppDir
     $PublishDir = Join-Path $WorkDir "publish" "files-$SourceName-$($ExpectedFiles -join '-')"
