@@ -776,7 +776,6 @@ The .NET Foundation licenses this file to you under the MIT license.
       <CustomLinkerArg Include="-sJSPI;--js-library &quot;$(MSBuildThisFileDirectory.Replace('\', '/'))NaotJspi.lib.js&quot;" Condition="'$(WasmEnableJspi)' == 'true'" />
       <CustomLinkerArg Include="-s GLOBAL_BASE=$(IlcWasmGlobalBase)" />
       <CustomLinkerArg Include="-s TOTAL_STACK=$(IlcWasmStackSize)" />
-      <CustomLinkerArg Include="-s ERROR_ON_UNDEFINED_SYMBOLS=0" Condition="'$(IlcTreatWarningsAsErrors)' != 'true'" />
       <CustomLinkerArg Include="-s WASM_BIGINT=1" Condition="'$(WasmEnableJSBigIntIntegration)' == 'true'" />
       <CustomLinkerArg Include="-s DISABLE_EXCEPTION_CATCHING=0" Condition="'$(IlcLlvmExceptionHandlingModel)' == 'cpp'" />
       <!-- Selects the variants of the system libraries built for WASM exceptions; they define the exception tag. -->
@@ -821,7 +820,6 @@ The .NET Foundation licenses this file to you under the MIT license.
       <CustomLinkerArg Include="-Wl,--no-stack-first" Condition="'$(_ActualWasiSdkVersion)' != '25.0' and '$(LinkerFlavor)' == 'lld'" />
       <CustomLinkerArg Include="-Wl,--append-lld-flag=--no-stack-first" Condition="'$(_ActualWasiSdkVersion)' != '25.0' and '$(LinkerFlavor)' != 'lld'" />
       <CustomLinkerArg Include="-Wl,-z,stack-size=$(IlcWasmStackSize)" />
-      <CustomLinkerArg Include="-Wl,--warn-unresolved-symbols" />
       <CustomLinkerArg Include="-Wl,--fatal-warnings" Condition="'$(IlcTreatWarningsAsErrors)' == 'true'" />
       <!-- NAOT-LLVM: "-fwasm-exceptions" selects the C++ libraries built for them, and "libunwind" defines the "__cpp_exception" tag. -->
       <CustomLinkerArg Include="-fwasm-exceptions;-lunwind" Condition="'$(IlcLlvmExceptionHandlingModel)' == 'wasm'" />
