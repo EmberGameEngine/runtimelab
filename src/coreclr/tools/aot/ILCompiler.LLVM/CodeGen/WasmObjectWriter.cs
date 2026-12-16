@@ -828,7 +828,7 @@ namespace ILCompiler.ObjectWriter
         private static uint AlignUpAddend(uint value, uint alignment)
         {
             Debug.Assert(uint.IsPow2(alignment));
-            return (value + (alignment - 1)) & ~(alignment - 1) - value;
+            return ((value + (alignment - 1)) & ~(alignment - 1)) - value;
         }
 
         private struct SymbolInfo(Utf8String name)
