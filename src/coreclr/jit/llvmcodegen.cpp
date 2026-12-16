@@ -4061,7 +4061,7 @@ llvm::FunctionCallee Llvm::consumeCallTarget(GenTreeCall* call)
                 {
                     annotateHelperFunction(helperFunc, llvmFunc);
                 }
-            });
+            }, /* isNativeSymbol */ call->IsUnmanaged());
             // Multiple P/Invokes can use the same symbol with distinct signatures. Opaque
             // pointers let each call retain its own signature independently of the declaration.
             if (call->IsUnmanaged())
@@ -4311,20 +4311,33 @@ void Llvm::annotateHelperFunction(CorInfoHelpFunc helperFunc, Function* llvmFunc
     }
 }
 
-Function* Llvm::getOrCreateKnownLlvmFunction(
-    StringRef name, std::function<FunctionType*()> createFunctionType, std::function<void(Function*)> annotateFunction)
+Function* Llvm::getOrCreateKnownLlvmFunction(StringRef                      name,
+                                              std::function<FunctionType*()> createFunctionType,
+                                              std::function<void(Function*)> annotateFunction,
+                                              bool                           isNativeSymbol)
 {
     llvm::Constant* llvmFuncOrAlias = m_context->Module.getNamedValue(name);
     if (llvmFuncOrAlias != nullptr)
     {
-        // TODO-LLVM: we will miss annotating helpers that come through this path.
         if (llvm::isa<llvm::GlobalAlias>(llvmFuncOrAlias))
         {
             // This must be the alias created by "generateAuxiliaryArtifacts".
             llvmFuncOrAlias = llvm::cast<llvm::GlobalAlias>(llvmFuncOrAlias)->getAliasee();
         }
 
-        return llvm::cast<Function>(llvmFuncOrAlias);
+        Function* llvmFunc = llvm::cast<Function>(llvmFuncOrAlias);
+
+        // NAOT-LLVM: an earlier method of this module may have declared or defined this function through another
+        // path, e. g. a direct call to the managed method that also implements a helper. Annotate it here as well,
+        // or the helper attributes are lost. Native symbols are the exception: calls to one symbol may use different
+        // native signatures, so their declaration keeps the type and attributes of its first use.
+        if (!isNativeSymbol)
+        {
+            assert(llvmFunc->getFunctionType() == createFunctionType());
+            annotateFunction(llvmFunc);
+        }
+
+        return llvmFunc;
     }
 
     Function* llvmFunc = Function::Create(createFunctionType(), Function::ExternalLinkage, name, m_context->Module);
@@ -4539,7 +4552,7 @@ llvm::GlobalValue* Llvm::getOrCreateSymbol(CORINFO_GENERIC_HANDLE symbolHandle, 
             {
                 annotateNativeSignature(function, nullptr, &sig, convention);
             }
-        });
+        }, /* isNativeSymbol */ convention != CorInfoCallConvExtension::Managed);
     }
     else
     {

@@ -750,7 +750,8 @@ private:
     void annotateHelperFunction(CorInfoHelpFunc helperFunc, Function* llvmFunc);
     Function* getOrCreateKnownLlvmFunction(StringRef name,
         std::function<FunctionType* ()> createFunctionType,
-        std::function<void(Function*)> annotateFunction = [](Function*) {});
+        std::function<void(Function*)> annotateFunction = [](Function*) {},
+        bool isNativeSymbol = false);
 
     EHRegionInfo& getEHRegionInfo(unsigned ehIndex);
     llvm::BasicBlock* getUnwindLlvmBlockForCurrentInvoke();
