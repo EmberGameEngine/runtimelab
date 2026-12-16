@@ -156,7 +156,7 @@ namespace ILCompiler
                 return SimdVectorLength.None;
             }
 #if !READYTORUN
-            // NAOT-LLVM: The LLVM backend does not support Vector<T>. ReadyToRun keeps the upstream Wasm32 layout below.
+            // NAOT-LLVM: Vector<T> is not hardware-accelerated by the LLVM backend (Vector128 is). ReadyToRun keeps the upstream Wasm32 layout below.
             else if (_targetArchitecture == TargetArchitecture.Wasm32 || _targetArchitecture == TargetArchitecture.Wasm64)
             {
                 return SimdVectorLength.None;
