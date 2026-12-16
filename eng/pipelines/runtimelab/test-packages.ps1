@@ -91,7 +91,7 @@ function Test-Application([string]$SourceName, [string]$ProjectName, [string]$En
     # picked up by the default item globs of the project.
     $AppDir = Join-Path $WorkDir $SourceName
     New-Item -ItemType Directory -Force $AppDir | Out-Null
-    Copy-Item -Recurse (Join-Path $PSScriptRoot $SourceName "*") $AppDir
+    Copy-Item -Recurse -Force (Join-Path $PSScriptRoot $SourceName "*") $AppDir
 
     $PublishDir = Join-Path $WorkDir "publish" $SourceName
 
@@ -185,6 +185,7 @@ else
         Test-Application "smoke-test-jspi" "SmokeTestJspi" "run-in-browser.mjs"
         # The JS interop, with the application started by the JS runtime of the packages.
         Test-Application "smoke-test-js" "JsSmokeTest" "main.mjs"
+        Test-Application "smoke-test-js" "JsSmokeTest" "run-in-browser.mjs"
         # A request handler on Cloudflare Workers, in workerd ("npm install workerd"), when it is found.
         if ($env:WORKERD -or (Get-Command workerd -ErrorAction SilentlyContinue))
         {
