@@ -5,6 +5,7 @@
 - [Debugging applications](debugging.md)
 - [Optimizing applications](optimizing.md)
 - [Reducing the download size of browser apps](browser-size.md)
+- [Threads on WASI](wasi-threads.md)
 - [Reflection Free Mode](reflection-free-mode.md)
 - [Reflection In AOT](reflection-in-aot-mode.md)
 - [Managed/Native Interop in AOT](interop.md)
