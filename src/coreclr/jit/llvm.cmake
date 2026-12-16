@@ -12,6 +12,7 @@ set(JIT_LLVM_SOURCES
   llvmtypes.cpp
   llvmlower.cpp
   llvmlssa.cpp
+  llvmssabuilder.cpp
   llvmabi.cpp
   llvmcodegen.cpp
   llvminline.cpp
