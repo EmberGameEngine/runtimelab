@@ -156,6 +156,32 @@ function Test-Application([string]$SourceName, [string]$ProjectName, [string]$En
     }
 }
 
+# The SDK does not know that the packages can compile for WebAssembly: with PublishAot it rejects the runtime identifier
+# (NETSDK1203) before any package is restored, so docs/using-nativeaot/compiling.md tells users to leave PublishAot out.
+# The error must stay what the documentation describes, so that the two are updated together when the SDK changes.
+function Test-PublishAotIsRejected([string]$SourceName, [string]$ProjectName)
+{
+    $AppDir = Join-Path $WorkDir "$SourceName-publishaot"
+    New-Item -ItemType Directory -Force $AppDir | Out-Null
+    Copy-Item -Recurse (Join-Path $PSScriptRoot $SourceName "*") $AppDir
+
+    Push-Location $AppDir
+    try
+    {
+        $Output = & $Dotnet publish "$ProjectName.csproj" -r $TargetRid -c $AppConfig "-p:IlcLlvmPackageVersion=$PackageVersion" "-p:PublishAot=true" 2>&1 | ForEach-Object { "$_" }
+        if (($LastExitCode -eq 0) -or !($Output | Select-String -SimpleMatch "NETSDK1203"))
+        {
+            $Output | Write-Host
+            Write-Error "Publishing '$ProjectName' for $TargetRid with PublishAot did not fail with NETSDK1203. Update docs/using-nativeaot/compiling.md."
+        }
+        Write-Host "Publishing '$ProjectName' for $TargetRid with PublishAot fails with NETSDK1203, as documented"
+    }
+    finally
+    {
+        Pop-Location
+    }
+}
+
 # WASM has no relative pointers, so only the native targets can dehydrate data.
 $IsNative = $TargetOS -eq "win"
 
@@ -165,6 +191,10 @@ if ($Test -eq "runtime-async-test")
 }
 else
 {
+    if (!$IsNative)
+    {
+        Test-PublishAotIsRejected "smoke-test" "SmokeTest"
+    }
     # Native LLVM targets dehydrate data like regular NativeAOT: on Windows only when the project asks for it, which this one does.
     Test-Application "smoke-test" "SmokeTest" -Dehydrated $IsNative
     # The reflection-based JSON resolver with TrimUnusedJsonConverters.
