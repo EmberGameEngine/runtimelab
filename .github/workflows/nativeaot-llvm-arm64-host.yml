@@ -65,7 +65,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ${{ runner.temp }}/llvm
-          key: llvm-${{ inputs.rid }}${{ runner.os == 'macOS' && '-26' || '' }}-release-${{ hashFiles('eng/pipelines/runtimelab/install-llvm.ps1') }}
+          key: llvm-${{ inputs.rid }}${{ runner.os == 'macOS' && '-26' || '' }}-release-${{ hashFiles('eng/pipelines/runtimelab/install-llvm.ps1', 'eng/pipelines/runtimelab/tools.json') }}
 
       - name: Build LLVM
         if: inputs.host-run-id == '' && steps.llvm-cache.outputs.cache-hit != 'true'

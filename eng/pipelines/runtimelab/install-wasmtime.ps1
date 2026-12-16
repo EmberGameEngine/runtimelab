@@ -20,7 +20,11 @@ $WasmtimeHostOS = $IsWindows ? "windows" : ($IsMacOS ? "macos" : "linux")
 $WasmtimeBaseName = "wasmtime-$WasmtimeVersion-$(Get-HostArchName "x86_64" "aarch64")-$WasmtimeHostOS"
 $WasmtimeArchive = $IsWindows ? "$WasmtimeBaseName.zip" : "$WasmtimeBaseName.tar.xz"
 
-Invoke-WebRequest -Uri https://github.com/bytecodealliance/wasmtime/releases/download/$WasmtimeVersion/$WasmtimeArchive -OutFile $WasmtimeArchive
+if ($UsePreRelease)
+{
+    Write-Warning "Using the unpinned pre-release wasmtime build."
+}
+Save-VerifiedDownload -Uri https://github.com/bytecodealliance/wasmtime/releases/download/$WasmtimeVersion/$WasmtimeArchive -OutFile $WasmtimeArchive -NoVerify:$UsePreRelease
 if ($IsWindows)
 {
     Expand-Archive -LiteralPath $WasmtimeArchive -DestinationPath .
