@@ -132,8 +132,9 @@ void* PalGetModuleHandleFromPointer(void* pointer, bool pinModule = false);
 #endif
 
 #ifdef __wasm__
-// These declarations must match the definitions, although only the addresses are taken: with LTO, "wasm-ld" replaces a
-// function whose signatures differ with a trap. The first argument of a managed method is the shadow stack.
+// NAOT-LLVM: These declarations must match the definitions, although only the addresses are taken: with LTO,
+// "wasm-ld" replaces a function whose signatures differ with a trap. The first argument of a managed method is the
+// shadow stack.
 extern "C" void* GetRuntimeException(void* pShadowStack, int32_t id);
 extern "C" void RuntimeFailFast(void* pShadowStack, int32_t reason, void* exception, void* pExAddress, void* pExContext);
 extern "C" void AppendExceptionStackFrame(void* pShadowStack, void* exception, void* ip, int32_t flags);
@@ -166,6 +167,7 @@ extern "C" size_t ThreadEntryPoint(void* pContext);
 #endif
 
 static const pfn c_classlibFunctions[] = {
+    // NAOT-LLVM: The casts are for the WASM declarations above.
     (pfn)&MANAGED_RUNTIME_EXPORT_NAME(GetRuntimeException),
     (pfn)&MANAGED_RUNTIME_EXPORT_NAME(RuntimeFailFast),
     (pfn)&ThreadEntryPoint,
