@@ -200,6 +200,43 @@ enum CallSiteFacts
     CSF_FUNCLET = 1 << 16,
 };
 
+//------------------------------------------------------------------------
+// FirstNonPhiNode: The first node of a block's range after its PHI
+// definitions, ignoring IL offset nodes among them.
+//
+inline GenTree* FirstNonPhiNode(LIR::Range& range)
+{
+    for (GenTree* node : range)
+    {
+        if (!node->IsPhiNode() && !node->OperIs(GT_IL_OFFSET))
+        {
+            return node;
+        }
+    }
+
+    return nullptr;
+}
+
+//------------------------------------------------------------------------
+// FirstNonPhiOrCatchArgNode: The first node of a block's range after its
+// PHI definitions and catch argument (and its store), ignoring IL offset
+// nodes among them.
+//
+inline GenTree* FirstNonPhiOrCatchArgNode(LIR::Range& range)
+{
+    for (GenTree* node : range)
+    {
+        bool isCatchArg = node->OperIs(GT_CATCH_ARG) ||
+                          (node->OperIs(GT_STORE_LCL_VAR) && node->gtGetOp1()->OperIs(GT_CATCH_ARG));
+        if (!node->IsPhiNode() && !isCatchArg && !node->OperIs(GT_IL_OFFSET))
+        {
+            return node;
+        }
+    }
+
+    return nullptr;
+}
+
 inline CallSiteFacts& operator |=(CallSiteFacts& a, CallSiteFacts b)
 {
     return a = static_cast<CallSiteFacts>(static_cast<int>(a) | static_cast<int>(b));
