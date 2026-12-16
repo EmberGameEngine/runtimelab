@@ -312,6 +312,9 @@ private:
     BooleanFact m_anyVirtuallyUnwindableCalleesViaLowering = BooleanFact::Unknown;
     bool m_anyReturnsViaLowering = false;
 
+    // Set by "InsertEntryGcPoll" for codegen: this method calls but does not poll on entry.
+    bool m_disableTailCalls = false;
+
     // Shared between virtual unwind frame insertion and LSSA.
     unsigned m_initialUnwindIndex = UNWIND_INDEX_NONE;
     CORINFO_GENERIC_HANDLE m_ehInfoSymbol = nullptr;
@@ -487,6 +490,7 @@ public:
     void AddUnhandledExceptionHandler();
     bool NeedsSingleEntryTryRegions() const;
     void MarkLoopsForGcPolls();
+    void InsertEntryGcPoll();
     void Lower();
 
 private:

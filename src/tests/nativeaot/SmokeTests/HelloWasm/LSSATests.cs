@@ -204,10 +204,16 @@ public unsafe class LSSATests
     }
 
     // With precise virtual unwinding the frame stays live where the method may throw, so 'x' is zero-init-ed.
+    // The poll on entry (two calls) spills 'valueRef' and precedes 'x', so 'x' is zero-init-ed there too.
     [MethodImpl(MethodImplOptions.NoInlining), LSSATest("BB01: STORE SS00 USR02 USR02/2", PreciseVirtualUnwindAllocation = """
      BB01:
        ZEROINIT SS00
        STORE SS00 USR02 USR02/2
+     """, GcPollAllocation = """
+     BB01:
+       ZEROINIT SS01
+       STORE SS00 ARG00 ARG00/1
+       STORE SS01 USR02 USR02/2
      """)]
     private static void Optimized_ExplicitInit_NotExposed(ref int valueRef, object* pObj)
     {

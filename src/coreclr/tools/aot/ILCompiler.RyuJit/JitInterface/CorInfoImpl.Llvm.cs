@@ -488,15 +488,29 @@ namespace Internal.JitInterface
 
                     // The precise virtual unwind frame has to stay live wherever the method may throw, which can
                     // change the allocation. Tests where it does give the precise allocation separately.
-                    if (_this.GetVirtualUnwindModelImpl() == CorInfoLlvmVirtualUnwindModel.CILVUM_Precise)
+                    // NAOT-LLVM: code that polls for a GC in loops also polls on entry to some methods, which spills
+                    // the arguments live across the poll. Tests where it does give that allocation separately.
+                    string preciseAllocation = null;
+                    string gcPollAllocation = null;
+                    foreach (var namedArgument in attribute.NamedArguments)
                     {
-                        foreach (var namedArgument in attribute.NamedArguments)
+                        if (namedArgument.Name == "PreciseVirtualUnwindAllocation")
                         {
-                            if (namedArgument.Name == "PreciseVirtualUnwindAllocation")
-                            {
-                                expectedAllocation = (string)namedArgument.Value;
-                            }
+                            preciseAllocation = (string)namedArgument.Value;
                         }
+                        else if (namedArgument.Name == "GcPollAllocation")
+                        {
+                            gcPollAllocation = (string)namedArgument.Value;
+                        }
+                    }
+
+                    if (gcPollAllocation != null && JitConfigProvider.Instance.GetIntConfigValue("JitGcPollLoops", 0) != 0)
+                    {
+                        expectedAllocation = gcPollAllocation;
+                    }
+                    else if (preciseAllocation != null && _this.GetVirtualUnwindModelImpl() == CorInfoLlvmVirtualUnwindModel.CILVUM_Precise)
+                    {
+                        expectedAllocation = preciseAllocation;
                     }
 
                     pInfo->ExpectedLssaAllocation = (byte*)_this.GetPin(StringToUTF8(expectedAllocation));
