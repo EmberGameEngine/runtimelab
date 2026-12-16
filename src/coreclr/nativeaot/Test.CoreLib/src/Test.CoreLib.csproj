@@ -237,6 +237,8 @@
     <Compile Include="..\..\System.Private.CoreLib\src\System\Runtime\CompilerServices\AnalysisCharacteristicAttribute.cs" />
     <Compile Include="Internal\Runtime\Dispatch.cs" />
     <Compile Include="Internal\Runtime\MethodTable.Runtime.cs" />
+    <!-- NAOT-LLVM: for the ABI tests. -->
+    <Compile Include="System\Llvm\AbiTypes.cs" />
     <Compile Include="System\Runtime\CompilerServices\CastCache.cs" />
     <Compile Include="System\Runtime\CompilerServices\ClassConstructorRunner.cs" />
     <Compile Include="System\Runtime\CompilerServices\InlineArrayAttribute.cs" />

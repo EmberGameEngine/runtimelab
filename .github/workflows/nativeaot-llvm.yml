@@ -304,6 +304,10 @@ jobs:
           $VersionArgs = @($env:VERSION_ARG | Where-Object { $_ })
           ./build.cmd clr.llvmjit+clr.aot -a x64 -c $env:BUILD_CONFIG /p:OfficialBuildId=$env:OFFICIAL_BUILD_ID @VersionArgs
 
+      # The ABI tests of the compiler: the golden WebAssembly signatures and the native struct classification.
+      - name: Run the compiler ABI tests
+        run: ./dotnet.cmd test src/coreclr/tools/aot/ILCompiler.Compiler.Tests/ILCompiler.Compiler.Tests.csproj -c $env:BUILD_CONFIG --filter "FullyQualifiedName~ILCompiler.Compiler.Tests.Llvm"
+
       # The host packages only hold the compiler and its build integration, so they need no libraries.
       - name: Build the host packages
         run: |
