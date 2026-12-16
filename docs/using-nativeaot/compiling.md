@@ -134,7 +134,7 @@ This will create an import from the `wasi_snapshot_preview1` module with the fun
 ```
 (import "wasi_snapshot_preview1" "random_get" (func $random_get (type 3)))
 ```
-On `browser-wasm`, Emscripten fails the link for a function that it does not know, also when it is imported from a module other than `env` that the application supplies when it instantiates the WebAssembly module. List the names of such functions (the `EntryPoint` of the `DllImport`) in the `WasmImportSymbol` item group, e.g. `<WasmImportSymbol Include="MyImportedFunction" />`. Any other undefined symbol still fails the link.
+On `browser-wasm`, the compiler also generates the JavaScript library which Emscripten needs for such imports from other modules, so the strict link accepts them. The imports of hand-written native code (C or a native library) that the application supplies the same way when it instantiates the WebAssembly module are not known to the compiler: list their names in the `WasmImportSymbol` item group, e.g. `<WasmImportSymbol Include="MyImportedFunction" />`. Any other undefined symbol fails the link.
 
 Note: `WasmImportLinkageAttribute` is currently only available in the nightly SDK. You can either build against the nightly SDK or you can define this attribute in your code:
 ```cs
