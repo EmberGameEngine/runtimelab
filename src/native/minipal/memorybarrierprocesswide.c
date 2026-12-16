@@ -8,7 +8,7 @@
 #include <assert.h>
 #include <minipal/memorybarrierprocesswide.h>
 
-#if !defined(HOST_WASM) && !defined(__3DS__) && !defined(__psp__)
+#if !defined(HOST_WASM) && !defined(__3DS__) && !defined(__psp__) && !defined(GEKKO)
 #include <pthread.h>
 #include <stdio.h>
 #include <sys/mman.h>
@@ -84,7 +84,7 @@ static pthread_mutex_t g_flushProcessWriteBuffersMutex;
 
 static size_t s_pageSize = 0;
 #endif // !HOST_APPLE
-#endif // !HOST_WASM && !__3DS__ && !__psp__
+#endif // !HOST_WASM && !__3DS__ && !__psp__ && !GEKKO
 
 static bool s_initializedMemoryBarrierSuccessfullyInitialized = false;
 
@@ -101,6 +101,8 @@ bool minipal_initialize_memory_barrier_process_wide(void)
     // Horizon cannot interrupt the other threads, see minipal_memory_barrier_process_wide.
 #elif defined(__psp__)
     // The PSP has one core, see minipal_memory_barrier_process_wide.
+#elif defined(GEKKO)
+    // The Wii has one core, see minipal_memory_barrier_process_wide.
 #elif defined(HOST_APPLE)
     // Apple platforms do not support membarrier, so we use a different mechanism
 #else
@@ -172,6 +174,9 @@ void minipal_memory_barrier_process_wide(void)
 #elif defined(__psp__)
     // NAOT-LLVM: the PSP has one core, which sees its own accesses in order. Another thread can only observe
     // them after a context switch, so ordering them here (a compiler barrier and "sync") is enough.
+    __atomic_thread_fence(__ATOMIC_SEQ_CST);
+#elif defined(GEKKO)
+    // NAOT-LLVM: the Wii has one core (Broadway), like the PSP: ordering the accesses here, with "sync", is enough.
     __atomic_thread_fence(__ATOMIC_SEQ_CST);
 #elif defined(HOST_APPLE)
     mach_msg_type_number_t cThreads;

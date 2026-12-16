@@ -88,6 +88,8 @@ size_t minipal_get_current_thread_id_no_cache(void)
     tid = (size_t)thread_id;
 #elif defined(__psp__)
     tid = (size_t)sceKernelGetThreadId();
+#elif defined(GEKKO)
+    tid = (size_t)(void*)pthread_self();
 #else
 #error "Unsupported platform"
 #endif
@@ -103,8 +105,8 @@ int minipal_set_thread_name(pthread_t thread, const char* name)
 #ifdef __wasm
     // WASM does not support pthread_setname_np yet: https://github.com/emscripten-core/emscripten/pull/18751
     return 0;
-#elif defined(__3DS__) || defined(__psp__)
-    // Horizon threads have no names, and the PSP names a thread only when it creates it.
+#elif defined(__3DS__) || defined(__psp__) || defined(GEKKO)
+    // Horizon and Wii threads have no names, and the PSP names a thread only when it creates it.
     return 0;
 #else
     const char* threadName = name;

@@ -187,6 +187,12 @@ typedef DWORD (WINAPI *PTHREAD_START_ROUTINE)(void* lpThreadParameter);
  #define MemoryBarrier __sync_synchronize
 #endif // __mips__
 
+#ifdef __powerpc__
+ // NAOT-LLVM: the Wii. Broadway has no spin-wait hint worth issuing here, and "sync" is the full barrier.
+ #define YieldProcessor()
+ #define MemoryBarrier __sync_synchronize
+#endif // __powerpc__
+
 #if TARGET_WASM
  #define YieldProcessor()
  #define MemoryBarrier __sync_synchronize

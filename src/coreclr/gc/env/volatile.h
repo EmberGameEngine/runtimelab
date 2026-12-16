@@ -71,9 +71,9 @@
 #endif
 
 #if defined(__GNUC__)
-#if defined(HOST_ARM) && (__ARM_ARCH < 7 || defined(__mips__))
-// NAOT-LLVM: ARMv6 has no dmb instruction; the compiler emits the equivalent CP15 barrier. The PSP builds the
-// ARM runtime for MIPS, where it emits "sync".
+#if defined(HOST_ARM) && (__ARM_ARCH < 7 || defined(__mips__) || defined(__powerpc__))
+// NAOT-LLVM: ARMv6 has no dmb instruction; the compiler emits the equivalent CP15 barrier. The PSP and the Wii build
+// the ARM runtime for MIPS and PowerPC, where it emits "sync".
 #define VOLATILE_MEMORY_BARRIER() __sync_synchronize()
 #elif defined(HOST_ARM) || defined(HOST_ARM64)
 // This is functionally equivalent to the MemoryBarrier() macro used on ARM on Windows.

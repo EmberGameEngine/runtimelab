@@ -1,20 +1,22 @@
 #!/usr/bin/env bash
 # Builds the NativeAOT-LLVM runtime for a console and lays out the SDK in
 # artifacts/bin/coreclr/<os>.arm.Release/aotsdk. The managed libraries come from the linux-arm build, in the
-# artifacts of this repository or in MANAGED_ARTIFACTS. The consoles take System.Security.Cryptography from the
-# browser build of this repository instead: managed hashes and RandomNumberGenerator through System.Native, where
-# the Unix build would load OpenSSL at run time. Called by eng/horizon/build-sdk.sh and
-# eng/psp/build-sdk.sh, which set up the console's SDK.
+# artifacts of this repository or in MANAGED_ARTIFACTS. The framework assemblies come from the same place or from
+# FRAMEWORK_ARTIFACTS: the big-endian build (IsBigEndian) only changes CoreLib and the runtime's private libraries,
+# so a tree that builds only those (clr.nativeaotlibs) can take the framework of a little-endian build. The consoles
+# take System.Security.Cryptography from the browser build of this repository instead: managed hashes and
+# RandomNumberGenerator through System.Native, where the Unix build would load OpenSSL at run time. Called by
+# eng/horizon/build-sdk.sh, eng/psp/build-sdk.sh and eng/wii/build-sdk.sh, which set up the console's SDK.
 #
 # clang and the LLVM tools come from LLVM_BIN, or else from the PATH.
 #
-# Usage: build-console-sdk.sh <horizon|psp>
+# Usage: build-console-sdk.sh <horizon|psp|wii>
 set -euo pipefail
 
 os="${1:-}"
 case "$os" in
-  horizon|psp) ;;
-  *) echo "usage: $0 <horizon|psp>" >&2; exit 1 ;;
+  horizon|psp|wii) ;;
+  *) echo "usage: $0 <horizon|psp|wii>" >&2; exit 1 ;;
 esac
 repo="$(cd "$(dirname "$0")/../.." && pwd -P)"
 if [[ -n "${LLVM_BIN:-}" ]]; then
@@ -34,7 +36,7 @@ sdk="$__CMakeBinDir/aotsdk"
 managed="${MANAGED_ARTIFACTS:-$repo/artifacts}"
 managed_offsets="$managed/obj/coreclr/linux.arm.Release/nativeaot/Runtime/Llvm/AsmOffsets.cs"
 private_libs="$managed/bin/coreclr/linux.arm.Release/aotsdk/llvm"
-framework="$managed/bin/microsoft.netcore.app.runtime.linux-arm/Release/runtimes/linux-arm/lib/net11.0"
+framework="${FRAMEWORK_ARTIFACTS:-$managed}/bin/microsoft.netcore.app.runtime.linux-arm/Release/runtimes/linux-arm/lib/net11.0"
 crypto_project="src/libraries/System.Security.Cryptography/src/System.Security.Cryptography.csproj"
 crypto="$repo/artifacts/bin/System.Security.Cryptography/Release/net11.0-browser/System.Security.Cryptography.dll"
 
@@ -54,7 +56,8 @@ if [[ ! -f "$private_libs/System.Private.CoreLib.dll" ]]; then
   exit 1
 fi
 if [[ ! -f "$framework/System.Runtime.dll" ]]; then
-  echo "error: $framework has no framework assemblies. Build the linux-arm libs subset first." >&2
+  echo "error: $framework has no framework assemblies. Build the linux-arm libs subset, or set FRAMEWORK_ARTIFACTS" >&2
+  echo "to the artifacts of a tree that built them." >&2
   exit 1
 fi
 

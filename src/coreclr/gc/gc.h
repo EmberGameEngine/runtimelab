@@ -306,8 +306,8 @@ public:
 
     bool IsValidSegmentSize(size_t cbSize)
     {
-#if defined(TARGET_PSP)
-        // NAOT-LLVM: segments on the PSP are as small as 1 Mb, see INITIAL_ALLOC.
+#if defined(TARGET_PSP) || defined(TARGET_WII)
+        // NAOT-LLVM: segments on the PSP and the Wii are as small as 1 Mb, see INITIAL_ALLOC.
         return (((cbSize & (1024*1024-1)) ==0) && (cbSize >> 20));
 #else
         //Must be aligned on a Mb and greater than 4Mb

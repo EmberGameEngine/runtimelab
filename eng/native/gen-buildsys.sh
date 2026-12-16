@@ -130,12 +130,14 @@ if [[ "$host_arch" == "wasm" ]]; then
 fi
 
 # NAOT-LLVM: the consoles are built with clang against the sysroot of their SDK: devkitPro for Horizon
-# (Nintendo 3DS) and the o32 rebuild of pspdev for the PSP.
+# (Nintendo 3DS), the o32 rebuild of pspdev for the PSP and devkitPPC for the Wii.
 cmake_extra_defines_console=()
 if [[ "$target_os" == "horizon" ]]; then
     cmake_extra_defines_console=("-DCLR_CMAKE_TARGET_OS=horizon" "-DCMAKE_TOOLCHAIN_FILE=$scriptroot/horizon-devkitarm.cmake")
 elif [[ "$target_os" == "psp" ]]; then
     cmake_extra_defines_console=("-DCLR_CMAKE_TARGET_OS=psp" "-DCMAKE_TOOLCHAIN_FILE=$scriptroot/psp-pspdev.cmake")
+elif [[ "$target_os" == "wii" ]]; then
+    cmake_extra_defines_console=("-DCLR_CMAKE_TARGET_OS=wii" "-DCMAKE_TOOLCHAIN_FILE=$scriptroot/wii-devkitppc.cmake")
 fi
 
 $cmake_command \

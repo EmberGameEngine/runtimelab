@@ -69,8 +69,8 @@ inline static void YieldProcessor(void)
     __asm__ __volatile__(
         "rep\n"
         "nop");
-#elif defined(HOST_ARM) && !defined(__psp__)
-    // NAOT-LLVM: the PSP builds the ARM runtime for MIPS, which has no yield hint.
+#elif defined(HOST_ARM) && !defined(__psp__) && !defined(GEKKO)
+    // NAOT-LLVM: the PSP and the Wii build the ARM runtime for MIPS and PowerPC, which have no yield hint.
     __asm__ __volatile__( "yield");
 #elif defined(HOST_ARM64)
     __asm__ __volatile__(

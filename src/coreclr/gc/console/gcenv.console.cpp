@@ -1,7 +1,7 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
-// The GC OS interface for the consoles, Horizon (Nintendo 3DS) and the PSP. Replaces gcenv.unix.cpp.
+// The GC OS interface for the consoles, Horizon (Nintendo 3DS), the PSP and the Wii. Replaces gcenv.unix.cpp.
 
 #include <cstdint>
 #include <cstddef>
@@ -36,6 +36,8 @@ extern "C"
 #elif defined(TARGET_PSP)
 #include <pspsysmem.h>
 #include <pspthreadman.h>
+#elif defined(TARGET_WII)
+#include <malloc.h>
 #endif
 
 #include "consolememory.h"
@@ -54,18 +56,30 @@ static const size_t BitsPerWord = 32;
 //
 // The PSP has no MMU. The window is one block of the user partition that the runtime allocates at startup, so
 // committing only marks and zeroes pages, and decommitting only unmarks them: the system cannot take them back.
+// The Wii window is a block that the host places (_nativeaot_memory_reserve), or else one that newlib allocates
+// from the heap of libogc, which spans the MEM1 and MEM2 arenas.
 #if defined(TARGET_HORIZON)
 // libctru allocates its heap at the start of the heap area and sizes it at startup.
 extern "C" uint32_t __ctru_heap;
 extern "C" uint32_t __ctru_heap_size;
 
 static const size_t MaxWindowPageCount = (OS_HEAP_AREA_END - OS_HEAP_AREA_BEGIN) / PageSize;
-#elif defined(TARGET_PSP)
+#elif defined(TARGET_PSP) || defined(TARGET_WII)
 // The size of the window. The host can set it, like newlib's _newlib_heap_size_user.
 extern "C" __attribute__((weak)) uint32_t _nativeaot_memory_size;
 #if defined(TARGET_PSP)
 // The PSP has 24 MB of user memory, and 52 MB on the later models when PARAM.SFO sets MEMSIZE.
 static const uint32_t DefaultWindowSize = 8 * 1024 * 1024;
+
+static const size_t MaxWindowPageCount = (size_t)64 * 1024 * 1024 / PageSize;
+#else
+// The Wii has 24 MB of MEM1 and 64 MB of MEM2, shared with the code, the stacks and the libraries.
+static const uint32_t DefaultWindowSize = 16 * 1024 * 1024;
+
+// The host can place the window itself, aligned to the alignment it is given. newlib's heap moves on to MEM2
+// for good once MEM1 cannot take a request, so a window from newlib would leave the rest of MEM1 unused; a host
+// can take it off the top of an arena instead, where the heap does not reach.
+extern "C" __attribute__((weak)) void* _nativeaot_memory_reserve(size_t size, size_t alignment);
 
 static const size_t MaxWindowPageCount = (size_t)64 * 1024 * 1024 / PageSize;
 #endif
@@ -292,7 +306,7 @@ static void GetCommitValues(uint64_t* limit, uint64_t* used)
     }
     svcCloseHandle(resourceLimit);
 }
-#elif defined(TARGET_PSP)
+#elif defined(TARGET_PSP) || defined(TARGET_WII)
 // The memory that the runtime can use is the window, whatever the rest of the system has free.
 static void GetCommitValues(uint64_t* limit, uint64_t* used)
 {
@@ -318,7 +332,7 @@ bool GCToOSInterface::Initialize()
         return false;
     }
     s_windowPageCount = (OS_HEAP_AREA_END - s_windowBase) / PageSize;
-#elif defined(TARGET_PSP)
+#elif defined(TARGET_PSP) || defined(TARGET_WII)
     // User memory blocks are whole pages. A whole number of bitmap words keeps GetCommitValues simple.
     size_t size = &_nativeaot_memory_size != nullptr ? _nativeaot_memory_size : DefaultWindowSize;
     size = ALIGN_UP(size, PageSize * BitsPerWord);
@@ -335,6 +349,13 @@ bool GCToOSInterface::Initialize()
         return false;
     }
     s_windowBase = ALIGN_UP((uintptr_t)sceKernelGetBlockHeadAddr(block), PageSize);
+#else
+    void* base = &_nativeaot_memory_reserve != nullptr ? _nativeaot_memory_reserve(size, PageSize) : memalign(PageSize, size);
+    if (base == nullptr)
+    {
+        return false;
+    }
+    s_windowBase = (uintptr_t)base;
 #endif
     s_windowPageCount = size / PageSize;
 #endif
@@ -398,6 +419,9 @@ void GCToOSInterface::Sleep(uint32_t sleepMSec)
     svcSleepThread((s64)sleepMSec * 1000000);
 #elif defined(TARGET_PSP)
     sceKernelDelayThread((SceUInt)sleepMSec * 1000);
+#elif defined(TARGET_WII)
+    timespec duration = { (time_t)(sleepMSec / 1000), (long)(sleepMSec % 1000) * 1000000 };
+    nanosleep(&duration, nullptr);
 #endif
 }
 
@@ -472,6 +496,9 @@ size_t GCToOSInterface::GetCacheSizePerLogicalCpu(bool trueSize)
     // The ARM11 MPCore of the original 3DS and the Allegrex of the PSP have no L2 cache; this sizes the first
     // generation budget.
     return 256 * 1024;
+#elif defined(TARGET_WII)
+    // The L2 cache of the Broadway.
+    return 256 * 1024;
 #endif
 }
 
@@ -534,7 +561,7 @@ void GCToOSInterface::GetMemoryStatus(uint64_t restricted_limit, uint32_t* memor
 #if defined(TARGET_HORIZON)
 // The runtime only runs managed code on core 0 (see PalAttachThread).
 static const uint32_t ProcessorCount = 1;
-#elif defined(TARGET_PSP)
+#elif defined(TARGET_PSP) || defined(TARGET_WII)
 static const uint32_t ProcessorCount = 1;
 #endif
 

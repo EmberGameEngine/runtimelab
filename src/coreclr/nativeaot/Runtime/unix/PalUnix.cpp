@@ -128,6 +128,248 @@ static int32_t HorizonGetProcessorId()
 #include <pspthreadman.h>
 #endif
 
+#ifdef TARGET_WII
+#include <malloc.h>
+#include <tuxedo/thread.h>
+
+// libogc's main thread runs on a stack of 128 KB that default_stacks.o defines, and this points to its top.
+// The symbol is weak so that a host can replace the stack; such a host sets _nativeaot_main_stack_size too.
+extern "C" void* __ppc_main_sp;
+extern "C" __attribute__((weak)) uint32_t _nativeaot_main_stack_size;
+static const size_t WiiDefaultMainStackSize = 128 * 1024;
+// libogc's default for a thread created without a stack size.
+static const size_t WiiDefaultThreadStackSize = 64 * 1024;
+
+// crt0 and KThreadPrepare push an 8 byte frame at the 8 byte aligned top of each stack, with a back chain of all
+// ones. Its second word is where the thread's first function saves its return address: KThreadExit for the
+// threads libogc creates, exit for the main thread. The back chain of every frame below leads to it.
+static uintptr_t* WiiFindInitialFrame()
+{
+    uintptr_t* frame = (uintptr_t*)__builtin_frame_address(0);
+    for (int depth = 0; depth < 4096; depth++)
+    {
+        uintptr_t next = frame[0];
+        if (next == UINTPTR_MAX)
+        {
+            return frame;
+        }
+        if (next <= (uintptr_t)frame)
+        {
+            return nullptr;
+        }
+        frame = (uintptr_t*)next;
+    }
+    return nullptr;
+}
+
+static void WiiGetStackBounds(void** low, void** high)
+{
+    uintptr_t* initialFrame = WiiFindInitialFrame();
+    uintptr_t top = initialFrame != nullptr
+        ? (uintptr_t)initialFrame + 2 * sizeof(uintptr_t)
+        : ALIGN_UP((uintptr_t)__builtin_frame_address(0), 1024);
+    size_t size = WiiDefaultThreadStackSize;
+    if (top == (uintptr_t)__ppc_main_sp)
+    {
+        size = &_nativeaot_main_stack_size != nullptr ? _nativeaot_main_stack_size : WiiDefaultMainStackSize;
+    }
+    else
+    {
+        // A thread created without a stack (pthread_create, LWP_CreateThread) has it in the block that libogc
+        // allocates for the thread, right after the thread's control block. A thread with a stack of its own
+        // keeps the default size. Both make the control block with malloc; the threads that libogc starts on a
+        // static one (KThreadPrepare) do not run managed code.
+        KThread* self = KThreadGetSelf();
+        uintptr_t stackLow = ALIGN_UP((uintptr_t)(self + 1), 8);
+        uintptr_t blockEnd = (uintptr_t)self + malloc_usable_size(self);
+        if (stackLow < top && top <= blockEnd && blockEnd - top < 16)
+        {
+            size = top - stackLow;
+        }
+    }
+    *high = (void*)top;
+    *low = (void*)(top - size);
+}
+
+// libogc runs no thread-exit hooks and no TLS destructors. Instead, a thread that uses the runtime's thread-locals
+// returns from its first function to WiiThreadExit rather than to KThreadExit: this replaces the return address
+// in the initial frame. Threads that end with pthread_exit or KThreadExit skip it and stay attached.
+static PLATFORM_THREAD_LOCAL void* tls_attachedThread;
+static void WiiFreeThreadLocals();
+
+extern "C" NOINLINE __attribute__((noreturn)) void WiiThreadExit(sptr result)
+{
+    if (tls_attachedThread != nullptr)
+    {
+        RuntimeThreadShutdown(tls_attachedThread);
+    }
+    WiiFreeThreadLocals();
+
+    // libogc 3.2.1 leaves an exiting thread the owner of the FPU (SPRG3), so the next thread to use it saves the
+    // FPU registers into the control block of the finished thread, which pthread_join has freed by then. libogc
+    // fixed this after 3.2.1 (7d4b8b3, "avoid keeping stale FPU context on thread exit").
+    PPCIrqLockByMsr();
+    if (PPCMfspr(SPRG3) == (u32)KThreadGetSelf())
+    {
+        PPCMtspr(SPRG3, 0);
+    }
+    KThreadExit(result);
+    __builtin_unreachable();
+}
+
+static void WiiHookThreadExit()
+{
+    uintptr_t* initialFrame = WiiFindInitialFrame();
+    if (initialFrame != nullptr && initialFrame[1] == (uintptr_t)&KThreadExit)
+    {
+        initialFrame[1] = (uintptr_t)&WiiThreadExit;
+    }
+}
+
+// Thread-locals are emulated on the Wii: r2 is the small data base and libogc sets up no TLS block. libgcc's
+// __emutls_get_address needs pthread keys, which libogc does not implement (pthread_key_create returns ENOSYS),
+// so this keeps the variables of each thread in the user field of its libogc thread.
+struct EmuTlsObject
+{
+    size_t size;
+    size_t align;
+    uintptr_t index;
+    const void* initialValue;
+};
+
+struct EmuTlsBlock
+{
+    uintptr_t count;
+    void* variables[];
+};
+
+static uintptr_t s_emuTlsCount;
+
+extern "C" void* __emutls_get_address(EmuTlsObject* object)
+{
+    uintptr_t index = __atomic_load_n(&object->index, __ATOMIC_ACQUIRE);
+    if (index == 0)
+    {
+        // A number lost to a concurrent first access is not reused.
+        uintptr_t fresh = __atomic_add_fetch(&s_emuTlsCount, 1, __ATOMIC_RELAXED);
+        index = __atomic_compare_exchange_n(&object->index, &index, fresh, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)
+            ? fresh : index;
+    }
+
+    KThread* self = KThreadGetSelf();
+    EmuTlsBlock* block = (EmuTlsBlock*)self->user;
+    if (block == nullptr || block->count < index)
+    {
+        if (block == nullptr)
+        {
+            WiiHookThreadExit();
+        }
+        uintptr_t oldCount = block != nullptr ? block->count : 0;
+        uintptr_t count = __atomic_load_n(&s_emuTlsCount, __ATOMIC_RELAXED) + 16;
+        block = (EmuTlsBlock*)realloc(block, sizeof(EmuTlsBlock) + count * sizeof(void*));
+        if (block == nullptr)
+        {
+            abort();
+        }
+        memset(&block->variables[oldCount], 0, (count - oldCount) * sizeof(void*));
+        block->count = count;
+        self->user = block;
+    }
+
+    void* variable = block->variables[index - 1];
+    if (variable == nullptr)
+    {
+        variable = memalign(object->align > sizeof(void*) ? object->align : sizeof(void*), object->size);
+        if (variable == nullptr)
+        {
+            abort();
+        }
+        if (object->initialValue != nullptr)
+        {
+            memcpy(variable, object->initialValue, object->size);
+        }
+        else
+        {
+            memset(variable, 0, object->size);
+        }
+        block->variables[index - 1] = variable;
+    }
+    return variable;
+}
+
+static void WiiFreeThreadLocals()
+{
+    KThread* self = KThreadGetSelf();
+    EmuTlsBlock* block = (EmuTlsBlock*)self->user;
+    for (uintptr_t i = 0; i < block->count; i++)
+    {
+        free(block->variables[i]);
+    }
+    free(block);
+    self->user = nullptr;
+}
+
+// Broadway has no 64-bit load-reserve, and devkitPPC has no libatomic, so clang calls these for the 64-bit
+// atomics of the runtime and the managed code (Interlocked on long). With one core, masking interrupts makes each
+// of them atomic. They are weak: a host that links its own (for Rust's std, say) keeps those.
+#define WII_ATOMIC(name) __attribute__((weak)) __asm__("__atomic_" #name "_8")
+
+extern "C" uint64_t WiiAtomicLoad8(const volatile uint64_t* p, int order) WII_ATOMIC(load);
+extern "C" uint64_t WiiAtomicLoad8(const volatile uint64_t* p, int order)
+{
+    PPCIrqState state = PPCIrqLockByMsr();
+    uint64_t value = *p;
+    PPCIrqUnlockByMsr(state);
+    return value;
+}
+
+extern "C" void WiiAtomicStore8(volatile uint64_t* p, uint64_t value, int order) WII_ATOMIC(store);
+extern "C" void WiiAtomicStore8(volatile uint64_t* p, uint64_t value, int order)
+{
+    PPCIrqState state = PPCIrqLockByMsr();
+    *p = value;
+    PPCIrqUnlockByMsr(state);
+}
+
+extern "C" bool WiiAtomicCompareExchange8(volatile uint64_t* p, uint64_t* expected, uint64_t desired, int success, int failure)
+    WII_ATOMIC(compare_exchange);
+extern "C" bool WiiAtomicCompareExchange8(volatile uint64_t* p, uint64_t* expected, uint64_t desired, int success, int failure)
+{
+    PPCIrqState state = PPCIrqLockByMsr();
+    uint64_t old = *p;
+    bool equal = old == *expected;
+    if (equal)
+    {
+        *p = desired;
+    }
+    else
+    {
+        *expected = old;
+    }
+    PPCIrqUnlockByMsr(state);
+    return equal;
+}
+
+#define WII_ATOMIC_RMW(name, op, expression)                                                      \
+    extern "C" uint64_t WiiAtomic##op##8(volatile uint64_t* p, uint64_t value, int order) WII_ATOMIC(name); \
+    extern "C" uint64_t WiiAtomic##op##8(volatile uint64_t* p, uint64_t value, int order)          \
+    {                                                                                             \
+        PPCIrqState state = PPCIrqLockByMsr();                                                    \
+        uint64_t old = *p;                                                                        \
+        *p = expression;                                                                          \
+        PPCIrqUnlockByMsr(state);                                                                 \
+        return old;                                                                               \
+    }
+
+WII_ATOMIC_RMW(exchange, Exchange, value)
+WII_ATOMIC_RMW(fetch_add, FetchAdd, old + value)
+WII_ATOMIC_RMW(fetch_sub, FetchSub, old - value)
+WII_ATOMIC_RMW(fetch_and, FetchAnd, old & value)
+WII_ATOMIC_RMW(fetch_or, FetchOr, old | value)
+WII_ATOMIC_RMW(fetch_xor, FetchXor, old ^ value)
+WII_ATOMIC_RMW(fetch_nand, FetchNand, ~(old & value))
+#endif
+
 using std::nullptr_t;
 
 #define INVALID_HANDLE_VALUE    ((HANDLE)(intptr_t)-1)
@@ -638,7 +880,9 @@ bool PalInit()
     return true;
 }
 
-#if !defined(TARGET_LINUX)
+// NAOT-LLVM: libogc runs no TLS destructors and has no pthread keys; the Wii sees a thread exit through
+// WiiThreadExit instead.
+#if !defined(TARGET_LINUX) && !defined(TARGET_WII)
 struct TlsDestructionMonitor
 {
     void* m_thread = nullptr;
@@ -690,6 +934,8 @@ void PalAttachThread(void* thread)
         _ASSERTE(!"pthread_setspecific failed");
         RhFailFast();
     }
+#elif defined(TARGET_WII)
+    tls_attachedThread = thread;
 #else
     tls_destructionMonitor.SetThread(thread);
 #endif
@@ -999,7 +1245,7 @@ char* PalCopyTCharAsChar(const TCHAR* toCopy)
 
 #ifdef TARGET_CONSOLE
 // The consoles cannot change the protection of heap pages: an inaccessible page is a page that is not committed.
-// On the PSP, such a page stays accessible (see gcenv.console.cpp).
+// On the PSP and the Wii, such a page stays accessible (see gcenv.console.cpp).
 _Ret_maybenull_ _Post_writable_byte_size_(size) void* PalVirtualAlloc(size_t size, uint32_t protect)
 {
     if (protect != PAGE_READWRITE)
@@ -1404,6 +1650,9 @@ bool PalGetMaximumStackBounds(_Out_ void** ppStackLowOut, _Out_ void** ppStackHi
     }
     pStackLowOut = info.stack;
     pStackHighOut = (uint8_t*)info.stack + info.stackSize;
+#elif defined(TARGET_WII)
+    // newlib has no pthread_getattr_np, and libogc does not record the stacks of its threads.
+    WiiGetStackBounds(&pStackLowOut, &pStackHighOut);
 #elif defined(__APPLE__)
     // This is a Mac specific method
     pStackHighOut = pthread_get_stackaddr_np(pthread_self());

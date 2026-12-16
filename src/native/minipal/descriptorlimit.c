@@ -13,7 +13,7 @@
 
 bool minipal_increase_descriptor_limit(void)
 {
-#if defined(__wasm__) || defined(__3DS__) || defined(__psp__)
+#if defined(__wasm__) || defined(__3DS__) || defined(__psp__) || defined(GEKKO)
     // WebAssembly and the consoles cannot set limits
 #elif TARGET_LINUX_MUSL
     // Setting RLIMIT_NOFILE breaks debugging of coreclr on Alpine Linux for some reason

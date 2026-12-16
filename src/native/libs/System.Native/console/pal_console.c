@@ -112,7 +112,7 @@ void SystemNative_GetNonCryptographicallySecureRandomBytes(uint8_t* buffer, int3
 
 // RandomNumberGenerator (through the browser build of System.Security.Cryptography, eng/native/build-console-sdk.sh)
 // and Guid.NewGuid. An exception to the rule above: it is here on every console, also where minipal has no secure
-// random source (the 3DS), since libraries reference it on paths that games rarely take
+// random source (the Wii, the GameCube and the 3DS), since libraries reference it on paths that games rarely take
 // (System.Text.Json seeds its own Marvin hash with it). There it fails at run time, and the caller throws
 // CryptographicException.
 int32_t SystemNative_GetCryptographicallySecureRandomBytes(uint8_t* buffer, int32_t bufferLength)
