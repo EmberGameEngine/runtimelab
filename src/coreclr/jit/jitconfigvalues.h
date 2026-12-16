@@ -924,6 +924,9 @@ CONFIG_STRING(JitDumpSymbol, "JitDumpSymbol")
 CONFIG_STRING(JitEnableLssaRange, "JitEnableLssaRange")
 // Fail fast when a frame would overflow the shadow stack, or a localloc the native stack. 0 turns the checks off.
 RELEASE_CONFIG_INTEGER(JitStackOverflowChecks, "JitStackOverflowChecks", 1)
+// On WASM, check the native stack in the prolog of methods that make calls and whose native frame is likely to
+// have more than this many bytes (hexadecimal). FFFFFFFF turns the check off.
+RELEASE_CONFIG_INTEGER(JitNativeFrameCheckThreshold, "JitNativeFrameCheckThreshold", 0)
 #elif defined(TARGET_WASM)
 // Set this to 1 to turn NYI_WASM into R2R unsupported failures instead of asserts.
 RELEASE_CONFIG_INTEGER(JitWasmNyiToR2RUnsupported, "JitWasmNyiToR2RUnsupported", 0)

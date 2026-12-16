@@ -12,8 +12,10 @@
 #pragma warning(push)
 #pragma warning(disable : 4242)
 #pragma warning(disable : 4244)
+#pragma warning(disable : 4267)
 #include "llvm/IR/Verifier.h"
 #include "llvm/IR/InlineAsm.h"
+#include "llvm/IR/IntrinsicInst.h"
 #include "llvm/IR/IntrinsicsWebAssembly.h"
 #include "llvm/IR/MDBuilder.h"
 #pragma warning(pop)
@@ -67,6 +69,7 @@ void Llvm::Compile()
     generateBlocks();
     generatePhis();
     finalizeTailCalls();
+    emitNativeFrameOverflowCheck();
     finalizeDebugInfo();
     generateAuxiliaryArtifacts();
 
@@ -2074,6 +2077,146 @@ void Llvm::emitNativeStackOverflowCheck(Value* sizeValue)
     Value* availableValue = _builder.CreateSub(stackPointerValue, limitValue);
     Value* isTooLargeValue = _builder.CreateICmpUGT(sizeIntPtrValue, availableValue);
     emitStackOverflowFailFast(_builder.CreateOr(isBelowLimitValue, isTooLargeValue));
+}
+
+//------------------------------------------------------------------------
+// emitNativeFrameOverflowCheck: Fail fast in the prolog of a method whose
+// native (LLVM) frame has been allocated below the native stack limit.
+//
+// Notes:
+//    NAOT-LLVM: methods can recurse through frames that only use the native
+//    stack, which no shadow stack check catches. On WASI, the native stack
+//    sits right after the static data, so such a recursion would overwrite
+//    it. The native frame size is only known after LLVM's optimizations, so
+//    this estimates it from the allocas that are likely to stay in memory.
+//    Methods without calls cannot recurse and are left out. On WASM, these
+//    are all the methods that move the native stack pointer, so a check at
+//    every one of their entries catches any recursion through native frames,
+//    provided a single frame fits in the reserve below the limit, which the
+//    frames of the methods that do not move the pointer do not use.
+//
+//    To keep the code small, the check is a call to a runtime helper that
+//    compares the native stack pointer, which the prolog has already moved
+//    to the end of the frame and stored, with "RhpNativeStackLimit". Native
+//    targets have guard pages instead.
+//
+void Llvm::emitNativeFrameOverflowCheck()
+{
+    int threshold = JitConfig.JitNativeFrameCheckThreshold();
+    if (!isWasm() || (threshold < 0) || (JitConfig.JitStackOverflowChecks() == 0))
+    {
+        return;
+    }
+
+    Function* llvmFunc = getRootLlvmFunction();
+    const llvm::DataLayout& dataLayout = m_context->Module.getDataLayout();
+    uint64_t frameSize = 0;
+    bool hasCalls = false;
+    for (llvm::BasicBlock& llvmBlock : *llvmFunc)
+    {
+        for (Instruction& inst : llvmBlock)
+        {
+            if (llvm::AllocaInst* allocaInst = llvm::dyn_cast<llvm::AllocaInst>(&inst))
+            {
+                // Dynamic allocas ("localloc") are checked where they are allocated.
+                std::optional<llvm::TypeSize> allocaSize = allocaInst->getAllocationSize(dataLayout);
+                if (allocaInst->isStaticAlloca() && allocaSize.has_value() && mayStayInMemory(allocaInst))
+                {
+                    frameSize += allocaSize->getFixedValue();
+                }
+            }
+            else if (llvm::CallBase* call = llvm::dyn_cast<llvm::CallBase>(&inst))
+            {
+                Function* callee = call->getCalledFunction();
+                if ((callee == nullptr) || (!callee->isIntrinsic() && !callee->doesNotReturn()))
+                {
+                    hasCalls = true;
+                }
+            }
+        }
+    }
+
+    if (!hasCalls || (frameSize == 0) || (frameSize <= static_cast<unsigned>(threshold)))
+    {
+        return;
+    }
+
+    JITDUMP("Native frame of about %u bytes: checking the native stack in the prolog\n", (unsigned)frameSize);
+
+    // Defined by the runtime in "Runtime\Llvm\StackOverflow.cpp".
+    Function* checkLlvmFunc = getOrCreateKnownLlvmFunction("RhpCheckNativeStack", [this]() {
+        return FunctionType::get(Type::getVoidTy(m_context->Context), /* isVarArg */ false);
+    });
+    if (!checkLlvmFunc->doesNotThrow())
+    {
+        checkLlvmFunc->setDoesNotThrow();
+    }
+
+    // Static allocas stay static anywhere in the entry block, so the check can precede them and every store to
+    // the frame.
+    llvm::BasicBlock* entryLlvmBlock = &llvmFunc->getEntryBlock();
+    llvm::IRBuilder<> builder(entryLlvmBlock, entryLlvmBlock->getFirstInsertionPt());
+    builder.CreateCall(checkLlvmFunc);
+}
+
+//------------------------------------------------------------------------
+// mayStayInMemory: Whether LLVM is likely to keep the given alloca in
+// memory instead of promoting it to registers.
+//
+// Arguments:
+//    allocaInst - The alloca
+//
+// Return Value:
+//    Whether the alloca's address escapes, or is used other than with
+//    constant offsets by loads, stores and memory intrinsics.
+//
+bool Llvm::mayStayInMemory(llvm::AllocaInst* allocaInst)
+{
+    llvm::SmallVector<Value*, 8> worklist{allocaInst};
+    while (!worklist.empty())
+    {
+        Value* address = worklist.pop_back_val();
+        for (llvm::User* user : address->users())
+        {
+            if (llvm::isa<llvm::LoadInst>(user))
+            {
+                continue;
+            }
+            if (llvm::StoreInst* store = llvm::dyn_cast<llvm::StoreInst>(user))
+            {
+                if (store->getValueOperand() == address)
+                {
+                    return true;
+                }
+                continue;
+            }
+            if (llvm::GetElementPtrInst* gep = llvm::dyn_cast<llvm::GetElementPtrInst>(user))
+            {
+                if (!gep->hasAllConstantIndices())
+                {
+                    return true;
+                }
+                worklist.push_back(gep);
+                continue;
+            }
+            if (llvm::IntrinsicInst* intrinsic = llvm::dyn_cast<llvm::IntrinsicInst>(user))
+            {
+                if (intrinsic->isLifetimeStartOrEnd() || llvm::isa<llvm::DbgInfoIntrinsic>(intrinsic))
+                {
+                    continue;
+                }
+                if (llvm::MemIntrinsic* memIntrinsic = llvm::dyn_cast<llvm::MemIntrinsic>(intrinsic))
+                {
+                    if (llvm::isa<llvm::ConstantInt>(memIntrinsic->getLength()))
+                    {
+                        continue;
+                    }
+                }
+            }
+            return true;
+        }
+    }
+    return false;
 }
 
 //------------------------------------------------------------------------
