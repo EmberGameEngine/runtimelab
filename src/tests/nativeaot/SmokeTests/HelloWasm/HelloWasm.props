@@ -33,6 +33,11 @@
     <ProjectReference Include="HelloWasm.IL.ilproj" />
   </ItemGroup>
 
+  <!-- The imports which shell.js supplies when it instantiates the module. -->
+  <ItemGroup Condition="'$(TargetsBrowser)' == 'true'">
+    <WasmImportSymbol Include="ModuleFunc;CommonFunctionName;CommonWasmImportFunctionName" />
+  </ItemGroup>
+
   <ItemGroup Condition="'$(TargetsBrowser)' == 'true'">
     <LinkerArg Include="--pre-js &quot;$(MSBuildProjectDirectory)/shell.js&quot;" />
   </ItemGroup>

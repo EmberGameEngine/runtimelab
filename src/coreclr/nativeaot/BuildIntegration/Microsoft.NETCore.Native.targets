@@ -762,7 +762,21 @@ The .NET Foundation licenses this file to you under the MIT license.
       <CustomLinkerArg Condition="'$(WasmEnableSIMD)' == 'true'" Include="-msimd128" />
     </ItemGroup>
 
+    <!-- NAOT-LLVM: Emscripten expects every imported function to come from its own JS library, whichever module the import names, and
+         fails the link for the others. The imports that the application supplies when it instantiates the module (WasmImportSymbol)
+         get an empty definition in a JS library, which the module does not use, since it imports them from their own module. -->
+    <PropertyGroup Condition="'$(_targetOS)' == 'browser' and '@(WasmImportSymbol)' != ''">
+      <_WasmImportSymbolsLibrary>$(NativeIntermediateOutputPath)wasm-imports.lib.js</_WasmImportSymbolsLibrary>
+    </PropertyGroup>
+    <ItemGroup Condition="'$(_WasmImportSymbolsLibrary)' != ''">
+      <_WasmImportSymbolsLibraryLine Include="addToLibrary({" />
+      <_WasmImportSymbolsLibraryLine Include="@(WasmImportSymbol->'  %(Identity): () =&gt; {},')" />
+      <_WasmImportSymbolsLibraryLine Include="})" />
+    </ItemGroup>
+    <WriteLinesToFile File="$(_WasmImportSymbolsLibrary)" Lines="@(_WasmImportSymbolsLibraryLine)" Overwrite="true" WriteOnlyWhenDifferent="true" Condition="'$(_WasmImportSymbolsLibrary)' != ''" />
+
     <ItemGroup Condition="'$(_targetOS)' == 'browser'" >
+      <CustomLinkerArg Include="--js-library &quot;$([System.IO.Path]::GetFullPath('$(_WasmImportSymbolsLibrary)').Replace('\', '/'))&quot;" Condition="'$(_WasmImportSymbolsLibrary)' != ''" />
       <CustomLinkerArg Include="--js-library &quot;$(IlcFrameworkNativePath)pal_random.lib.js&quot;" Condition="'$(DotNetJsApi)' != 'true'" />
       <CustomLinkerArg Condition="'$(WasmHtmlTemplate)' != ''" Include="--shell-file &quot;$(WasmHtmlTemplate)&quot;" />
       <CustomLinkerArg Condition="'$(ExportsFile)' != '' and '$([System.IO.File]::ReadAllText($(ExportsFile)))' != ''" Include="-s EXPORTED_FUNCTIONS=@&quot;$(ExportsFile)&quot;" />
