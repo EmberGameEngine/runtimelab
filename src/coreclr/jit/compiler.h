@@ -3402,6 +3402,8 @@ public:
 
     GenTree* gtNewGenericCon(var_types type, uint8_t* cnsVal);
 
+    static void gtTargetToHostOrder(var_types type, uint8_t* value);
+
     GenTree* gtNewConWithPattern(var_types type, uint8_t pattern);
 
     GenTreeLclVar* gtNewStoreLclVarNode(unsigned lclNum, GenTree* value);

@@ -640,9 +640,10 @@ CorInfoArrayIntrinsic interceptor_ICJI::getArrayIntrinsicID(
 
 void* interceptor_ICJI::getArrayInitializationData(
           CORINFO_FIELD_HANDLE field,
-          uint32_t size)
+          uint32_t size,
+          uint32_t elementSize)
 {
-    return original_ICorJitInfo->getArrayInitializationData(field, size);
+    return original_ICorJitInfo->getArrayInitializationData(field, size, elementSize);
 }
 
 CorInfoIsAccessAllowedResult interceptor_ICJI::canAccessClass(

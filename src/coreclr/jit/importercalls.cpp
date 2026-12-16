@@ -3130,7 +3130,7 @@ GenTree* Compiler::impInitializeArrayIntrinsic(CORINFO_SIG_INFO* sig)
         return nullptr;
     }
 
-    void* initData = info.compCompHnd->getArrayInitializationData(fieldToken, size.Value());
+    void* initData = info.compCompHnd->getArrayInitializationData(fieldToken, size.Value(), elemSize.Value());
     if (!initData)
     {
         return nullptr;
@@ -3241,7 +3241,7 @@ GenTree* Compiler::impCreateSpanIntrinsic(CORINFO_SIG_INFO* sig)
         return nullptr;
     }
 
-    void* data = info.compCompHnd->getArrayInitializationData(fieldToken, totalFieldSize);
+    void* data = info.compCompHnd->getArrayInitializationData(fieldToken, totalFieldSize, targetElemSize);
     if (!data)
     {
         return nullptr;
@@ -3257,6 +3257,13 @@ GenTree* Compiler::impCreateSpanIntrinsic(CORINFO_SIG_INFO* sig)
     GenTree*  lengthValue = gtNewIconNode(count, TYP_INT);
     FieldSeq* fldSeq =
         GetFieldSeqStore()->Create(fieldToken, (ssize_t)data, FieldSeq::FieldKind::SimpleStaticKnownAddress);
+#ifdef TARGET_LLVM
+    // A big-endian target gets a swapped copy of the data, so the field's content cannot be used to fold loads.
+    if ((JitConfig.JitBigEndian() != 0) && (targetElemSize > 1))
+    {
+        fldSeq = nullptr;
+    }
+#endif // TARGET_LLVM
     GenTree* pointerValue = gtNewIconHandleNode((size_t)data, GTF_ICON_STATIC_HDL, fldSeq);
 
     // Construct ReadOnlySpan<T> to return.

@@ -841,7 +841,7 @@ CorInfoArrayIntrinsic MyICJI::getArrayIntrinsicID(CORINFO_METHOD_HANDLE hMethod)
 }
 
 // Get static field data for an array
-void* MyICJI::getArrayInitializationData(CORINFO_FIELD_HANDLE field, uint32_t size)
+void* MyICJI::getArrayInitializationData(CORINFO_FIELD_HANDLE field, uint32_t size, uint32_t elementSize)
 {
     jitInstance->mc->cr->AddCall("getArrayInitializationData");
     return jitInstance->mc->repGetArrayInitializationData(field, size);

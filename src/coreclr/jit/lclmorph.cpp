@@ -2025,6 +2025,13 @@ private:
             {
                 if (varTypeIsIntegral(indir) && varTypeIsIntegral(varDsc))
                 {
+#ifdef TARGET_LLVM
+                    // On a big-endian target the low bytes of the local are not at offset 0.
+                    if ((JitConfig.JitBigEndian() != 0) && (genTypeSize(indir) != genTypeSize(varDsc)))
+                    {
+                        return IndirTransform::LclFld;
+                    }
+#endif // TARGET_LLVM
                     return IndirTransform::NarrowCast;
                 }
 

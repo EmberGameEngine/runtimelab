@@ -2,6 +2,7 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System;
+using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
@@ -73,7 +74,8 @@ namespace ILCompiler.DependencyAnalysis
             int position = _documents.Count * sizeof(int);
             for (int i = 0; i < _documents.Count; i++)
             {
-                bw.Write(position);
+                // The runtime reads the offsets as native ints.
+                bw.Write(factory.Target.IsLittleEndian ? position : BinaryPrimitives.ReverseEndianness(position));
                 position += Encoding.UTF8.GetByteCount(_documents[i]) + 1;
             }
 
