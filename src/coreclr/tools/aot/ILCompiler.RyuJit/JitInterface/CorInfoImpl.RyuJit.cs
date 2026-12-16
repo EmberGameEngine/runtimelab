@@ -2489,12 +2489,21 @@ namespace Internal.JitInterface
                 if (valueOffset >= strDataOffset && (long)frozenStr.Data.Length * 2 >= (valueOffset - strDataOffset) + bufferSize)
                 {
                     int offset = valueOffset - strDataOffset;
-                    fixed (char* pStr = frozenStr.Data)
+                    if (_compilation.TypeSystemContext.Target.IsLittleEndian)
                     {
-                        new Span<byte>((byte*)pStr + offset, bufferSize).CopyTo(
-                            new Span<byte>(buffer, bufferSize));
-                        return true;
+                        fixed (char* pStr = frozenStr.Data)
+                        {
+                            new Span<byte>((byte*)pStr + offset, bufferSize).CopyTo(
+                                new Span<byte>(buffer, bufferSize));
+                        }
                     }
+                    else
+                    {
+                        // The content is the target's memory: FrozenStringNode writes the characters in its byte order.
+                        for (int i = 0; i < bufferSize; i++)
+                            buffer[i] = (byte)(frozenStr.Data[(offset + i) / 2] >> (((offset + i) % 2 == 0) ? 8 : 0));
+                    }
+                    return true;
                 }
             }
             // TODO: handle FrozenObjectNode

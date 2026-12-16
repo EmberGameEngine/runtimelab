@@ -14,13 +14,17 @@ namespace ILCompiler.DependencyAnalysis
     public class FieldRvaDataNode : ObjectNode, ISymbolDefinitionNode, IObjectNodeWithAlignment
     {
         private readonly EcmaField _field;
+        private readonly int _swappedElementSize;
 
         public EcmaField Field => _field;
 
-        public FieldRvaDataNode(EcmaField field)
+        // A swapped element size above 1 makes a copy of the data for a big-endian target, with the bytes of each
+        // element reversed: IL data of primitive arrays and spans is little-endian.
+        public FieldRvaDataNode(EcmaField field, int swappedElementSize = 1)
         {
             Debug.Assert(field.HasRva);
             _field = field;
+            _swappedElementSize = swappedElementSize;
         }
 
         public override ObjectNodeSection GetSection(NodeFactory factory) => ObjectNodeSection.ReadOnlyDataSection;
@@ -29,6 +33,8 @@ namespace ILCompiler.DependencyAnalysis
         public void AppendMangledName(NameMangler nameMangler, Utf8StringBuilder sb)
         {
             sb.Append(nameMangler.GetMangledFieldName(_field));
+            if (_swappedElementSize > 1)
+                sb.Append("__Swapped"u8).Append(_swappedElementSize.ToStringInvariant());
         }
         public int Offset => 0;
         public override bool IsShareable => true;
@@ -43,6 +49,12 @@ namespace ILCompiler.DependencyAnalysis
         public override ObjectData GetData(NodeFactory factory, bool relocsOnly = false)
         {
             byte[] data = relocsOnly ? Array.Empty<byte>() : _field.GetFieldRvaData();
+            if (_swappedElementSize > 1 && data.Length != 0)
+            {
+                data = (byte[])data.Clone();
+                for (int i = 0; i + _swappedElementSize <= data.Length; i += _swappedElementSize)
+                    Array.Reverse(data, i, _swappedElementSize);
+            }
             return new ObjectData(
                 data,
                 Array.Empty<Relocation>(),
@@ -57,7 +69,8 @@ namespace ILCompiler.DependencyAnalysis
 
         public override int CompareToImpl(ISortableNode other, CompilerComparer comparer)
         {
-            return comparer.Compare(_field, ((FieldRvaDataNode)other)._field);
+            int result = comparer.Compare(_field, ((FieldRvaDataNode)other)._field);
+            return result != 0 ? result : _swappedElementSize.CompareTo(((FieldRvaDataNode)other)._swappedElementSize);
         }
 #endif
     }

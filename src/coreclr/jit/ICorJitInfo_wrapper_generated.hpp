@@ -896,10 +896,11 @@ CorInfoArrayIntrinsic WrapICorJitInfo::getArrayIntrinsicID(
 
 void* WrapICorJitInfo::getArrayInitializationData(
           CORINFO_FIELD_HANDLE field,
-          uint32_t size)
+          uint32_t size,
+          uint32_t elementSize)
 {
     API_ENTER(getArrayInitializationData);
-    void* temp = wrapHnd->getArrayInitializationData(field, size);
+    void* temp = wrapHnd->getArrayInitializationData(field, size, elementSize);
     API_LEAVE(getArrayInitializationData);
     return temp;
 }

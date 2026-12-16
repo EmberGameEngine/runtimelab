@@ -135,7 +135,14 @@ namespace ILCompiler
             SharedGenericsMode genericsMode = SharedGenericsMode.CanonicalReferenceTypes;
 
             var simdVectorLength = instructionSetSupport.GetVectorTSimdVector();
-            var targetDetails = new TargetDetails(targetArchitecture, targetOS, targetAbi, simdVectorLength, isLlvmCodegen);
+            var targetDetails = new TargetDetails(targetArchitecture, targetOS, targetAbi, simdVectorLength, isLlvmCodegen)
+            {
+                IsLittleEndian = !Helpers.IsBigEndianArchitecture(Get(_command.TargetArchitecture))
+            };
+            if (!targetDetails.IsLittleEndian && !isLlvmCodegen)
+            {
+                throw new CommandLineException("Big-endian targets require the LLVM code generator.");
+            }
             CompilerTypeSystemContext typeSystemContext =
                 new CompilerTypeSystemContext(targetDetails, genericsMode, supportsReflection ? DelegateFeature.All : 0,
                     genericCycleDepthCutoff: Get(_command.MaxGenericCycleDepth),
@@ -495,7 +502,12 @@ namespace ILCompiler
 
             MetadataManagerOptions metadataOptions = default;
             if (Get(_command.Dehydrate))
+            {
+                // DehydratedDataNode reads relocation addends in host order.
+                if (!typeSystemContext.Target.IsLittleEndian)
+                    throw new CommandLineException("Dehydration is not supported on big-endian targets.");
                 metadataOptions |= MetadataManagerOptions.DehydrateData;
+            }
             if (Get(_command.OmitCompositeTypeHashCodes)) // NAOT-LLVM
                 metadataOptions |= MetadataManagerOptions.OmitCompositeTypeHashCodes;
 
