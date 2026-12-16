@@ -171,12 +171,29 @@ void Llvm::annotateFunctions()
         }
     }
 
+    // Native targets keep buffers on the native stack next to the return address. Protect methods with a localloc
+    // or an unsafe buffer the way the GS cookie of other targets does. WASM has no return address in linear memory.
+    bool protectStack = false;
+    if (!isWasm())
+    {
+        protectStack = _compiler->compLocallocUsed;
+        for (unsigned lclNum = 0; !protectStack && (lclNum < _compiler->lvaCount); lclNum++)
+        {
+            protectStack = _compiler->lvaGetDesc(lclNum)->lvIsUnsafeBuffer;
+        }
+    }
+
     for (unsigned funcIdx = 0; funcIdx < _compiler->compFuncCount(); funcIdx++)
     {
         Function* llvmFunc = m_functions[funcIdx].LlvmFunction;
         if (llvmFunc == nullptr)
         {
             continue;
+        }
+
+        if (protectStack)
+        {
+            llvmFunc->addFnAttr(llvm::Attribute::StackProtectStrong);
         }
 
         // Emulated exceptions propagate by normal returns, including from funclets.
