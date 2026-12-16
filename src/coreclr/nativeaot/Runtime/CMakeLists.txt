@@ -212,6 +212,21 @@ else()
     )
   endif()
 
+  # NAOT-LLVM: the consoles have their own GC OS layer and no procfs, cgroups or crash dumps.
+  if (CLR_CMAKE_TARGET_CONSOLE)
+    list(REMOVE_ITEM COMMON_RUNTIME_SOURCES
+      ${GC_DIR}/unix/gcenv.unix.cpp
+      ${GC_DIR}/unix/numasupport.cpp
+      ${GC_DIR}/unix/cgroup.cpp
+      unix/PalCreateDump.cpp
+    )
+    list(APPEND COMMON_RUNTIME_SOURCES
+      ${GC_DIR}/console/gcenv.console.cpp
+      wasm/PalCreateDump.cpp
+      wasm/cgroupcpu.cpp
+    )
+  endif()
+
   list(APPEND FULL_RUNTIME_SOURCES
     unix/cgroupcpu.cpp
     unix/HardwareExceptions.cpp
@@ -322,7 +337,8 @@ list(APPEND RUNTIME_SOURCES_ARCH_ASM
 convert_to_absolute_path(ARCH_SOURCES_DIR ${ARCH_SOURCES_DIR})
 include_directories(${ARCH_SOURCES_DIR})
 
-if(NOT CLR_CMAKE_TARGET_ARCH_WASM)
+# NAOT-LLVM: the consoles have no diagnostics transport for EventPipe.
+if(NOT CLR_CMAKE_TARGET_ARCH_WASM AND NOT CLR_CMAKE_TARGET_CONSOLE)
   set(FEATURE_PERFTRACING 1)
   set(FEATURE_EVENT_TRACE 1)
 endif()
@@ -377,7 +393,8 @@ else()
   # OpenBSD marks the main executable's read-only segments immutable (mimmutable) at load,
   # so the runtime cannot mprotect the read-only GS cookie page to writable to initialize it.
   # Keep the cookie in writable memory there, like Apple.
-  if(NOT CLR_CMAKE_TARGET_APPLE AND NOT CLR_CMAKE_TARGET_ARCH_WASM AND NOT CLR_CMAKE_TARGET_OPENBSD)
+  # The consoles cannot change the protection of the image either.
+  if(NOT CLR_CMAKE_TARGET_APPLE AND NOT CLR_CMAKE_TARGET_ARCH_WASM AND NOT CLR_CMAKE_TARGET_OPENBSD AND NOT CLR_CMAKE_TARGET_CONSOLE)
     add_definitions(-DFEATURE_READONLY_GS_COOKIE)
   endif()
   include(unix/configure.cmake)
@@ -410,7 +427,10 @@ convert_to_absolute_path(RUNTIME_SOURCES_ARCH_ASM ${RUNTIME_SOURCES_ARCH_ASM})
 convert_to_absolute_path(VXSORT_SOURCES ${VXSORT_SOURCES})
 convert_to_absolute_path(DUMMY_VXSORT_SOURCES ${DUMMY_VXSORT_SOURCES})
 
-if(NOT CLR_CMAKE_TARGET_ARCH_WASM)
+# NAOT-LLVM: the consoles only have the runtime for the LLVM backend.
+if(CLR_CMAKE_TARGET_CONSOLE)
+  add_subdirectory(Llvm)
+elseif(NOT CLR_CMAKE_TARGET_ARCH_WASM)
   add_subdirectory(Full)
   if(CLR_CMAKE_BUILD_LLVM_RUNTIME)
     # NAOT-LLVM: the runtime for (non-WASM) targets with managed code compiled by the LLVM backend.

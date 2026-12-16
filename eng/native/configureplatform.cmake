@@ -226,6 +226,14 @@ if(CLR_CMAKE_TARGET_OS STREQUAL wasi)
     set(CLR_CMAKE_HOST_UNIX 1)
 endif(CLR_CMAKE_TARGET_OS STREQUAL wasi)
 
+# NAOT-LLVM: Horizon (Nintendo 3DS) is cross compiled with a bare-metal toolchain, so the target names the host.
+if(CLR_CMAKE_TARGET_OS STREQUAL horizon)
+    set(CLR_CMAKE_HOST_OS horizon)
+    set(CLR_CMAKE_HOST_UNIX 1)
+    set(CLR_CMAKE_HOST_UNIX_ARM 1)
+    set(CLR_CMAKE_HOST_HORIZON 1)
+endif(CLR_CMAKE_TARGET_OS STREQUAL horizon)
+
 #--------------------------------------------
 # This repo builds two set of binaries
 # 1. binaries which execute on target arch machine
@@ -443,6 +451,14 @@ if(CLR_CMAKE_TARGET_OS STREQUAL wasi)
     set(CLR_CMAKE_TARGET_WASI 1)
 endif(CLR_CMAKE_TARGET_OS STREQUAL wasi)
 
+# NAOT-LLVM: the consoles, starting with Horizon, share an OS layer on newlib, without mmap, signals or a dynamic
+# linker. Only the NativeAOT runtime for the LLVM backend and part of System.Native are built for them.
+if(CLR_CMAKE_TARGET_OS STREQUAL horizon)
+    set(CLR_CMAKE_TARGET_UNIX 1)
+    set(CLR_CMAKE_TARGET_HORIZON 1)
+    set(CLR_CMAKE_TARGET_CONSOLE 1)
+endif(CLR_CMAKE_TARGET_OS STREQUAL horizon)
+
 if(CLR_CMAKE_TARGET_UNIX)
     if(CLR_CMAKE_TARGET_ARCH STREQUAL x64)
         set(CLR_CMAKE_TARGET_UNIX_AMD64 1)
@@ -490,7 +506,8 @@ if (NOT (CLR_CMAKE_TARGET_OS STREQUAL CLR_CMAKE_HOST_OS) AND NOT CLR_CMAKE_TARGE
     endif()
 endif()
 
-if(NOT CLR_CMAKE_TARGET_BROWSER AND NOT CLR_CMAKE_TARGET_WASI)
+# NAOT-LLVM: the consoles link position dependent images, and position independent code would need a dynamic TLS model.
+if(NOT CLR_CMAKE_TARGET_BROWSER AND NOT CLR_CMAKE_TARGET_WASI AND NOT CLR_CMAKE_TARGET_CONSOLE)
     # The default linker on Solaris also does not support PIE.
     if(NOT CLR_CMAKE_TARGET_ANDROID AND NOT CLR_CMAKE_TARGET_SUNOS AND NOT CLR_CMAKE_TARGET_APPLE AND NOT MSVC)
         set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -pie")

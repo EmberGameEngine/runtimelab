@@ -316,8 +316,9 @@ FCIMPL2(Object *, RhpCheckedXchg, Object ** location, Object * value)
 }
 FCIMPLEND
 
-#if !defined(TARGET_LLVM) || defined(TARGET_WASM)
-// NAOT-LLVM: Native targets use the platform allocator and common stub from ThunksMapping.
+#if !defined(TARGET_LLVM) || defined(TARGET_WASM) || defined(TARGET_CONSOLE)
+// NAOT-LLVM: Native targets use the platform allocator and common stub from ThunksMapping. The consoles cannot
+// map executable data pages, so their allocation fails, which makes the managed thunk pool unsupported.
 FCIMPL1(HRESULT, RhAllocateThunksMapping, void ** ppThunksSection)
 {
     return E_FAIL;

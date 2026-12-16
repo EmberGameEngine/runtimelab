@@ -1,0 +1,382 @@
+// Licensed to the .NET Foundation under one or more agreements.
+// The .NET Foundation licenses this file to you under the MIT license.
+
+// The part of System.Native that the managed libraries use on the consoles, on newlib and the SDK of the
+// console. Everything else is missing, so that an unsupported API fails to link instead of failing at run time.
+
+#include "pal_datetime.h"
+#include "pal_environment.h"
+#include "pal_log.h"
+#include "pal_memory.h"
+#include "pal_random.h"
+#include "pal_threading.h"
+#include "pal_time.h"
+
+#include <errno.h>
+#include <pthread.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/time.h>
+#include <time.h>
+
+#if defined(__3DS__)
+#include <3ds/svc.h>
+#endif
+#include <minipal/random.h>
+#include <minipal/time.h>
+
+#include "consolememory.h"
+
+// pal_errno.h and pal_io.h need headers that newlib does not have.
+PALEXPORT int32_t SystemNative_GetErrNo(void);
+PALEXPORT void SystemNative_SetErrNo(int32_t errorCode);
+PALEXPORT void* SystemNative_MMap(void* address, uint64_t length, int32_t protection, int32_t flags, intptr_t fd, int64_t offset);
+PALEXPORT int32_t SystemNative_MUnmap(void* address, uint64_t length);
+PALEXPORT int32_t SystemNative_MProtect(void* address, uint64_t length, int32_t protection);
+
+// The values of PAL_PROT_* and PAL_MAP_* in pal_io.h.
+enum
+{
+    PAL_PROT_NONE = 0,
+    PAL_PROT_READ = 1,
+    PAL_PROT_WRITE = 2,
+    PAL_MAP_PRIVATE = 0x02,
+    PAL_MAP_ANONYMOUS = 0x10,
+};
+
+int32_t SystemNative_GetErrNo(void)
+{
+    return errno;
+}
+
+void SystemNative_SetErrNo(int32_t errorCode)
+{
+    errno = errorCode;
+}
+
+char* SystemNative_GetEnv(const char* variable)
+{
+    return getenv(variable);
+}
+
+static void Log(FILE* stream, uint8_t* buffer, int32_t length)
+{
+    fwrite(buffer, 1, (size_t)length, stream);
+    fflush(stream);
+    // The standard streams go nowhere unless the host opened a console or a debugger is attached.
+#if defined(__3DS__)
+    svcOutputDebugString((const char*)buffer, length);
+#endif
+}
+
+void SystemNative_Log(uint8_t* buffer, int32_t length)
+{
+    Log(stdout, buffer, length);
+}
+
+void SystemNative_LogError(uint8_t* buffer, int32_t length)
+{
+    Log(stderr, buffer, length);
+}
+
+void* SystemNative_Calloc(uintptr_t num, uintptr_t size)
+{
+    return calloc(num, size);
+}
+
+void* SystemNative_Malloc(uintptr_t size)
+{
+    return malloc(size);
+}
+
+void SystemNative_Free(void* ptr)
+{
+    free(ptr);
+}
+
+void* SystemNative_AlignedAlloc(uintptr_t alignment, uintptr_t size)
+{
+    return aligned_alloc(alignment, size);
+}
+
+void SystemNative_AlignedFree(void* ptr)
+{
+    free(ptr);
+}
+
+void SystemNative_GetNonCryptographicallySecureRandomBytes(uint8_t* buffer, int32_t bufferLength)
+{
+    minipal_get_non_cryptographically_secure_random_bytes(buffer, bufferLength);
+}
+
+// RandomNumberGenerator (through the browser build of System.Security.Cryptography, eng/native/build-console-sdk.sh)
+// and Guid.NewGuid. An exception to the rule above: it is here on every console, also where minipal has no secure
+// random source (the 3DS), since libraries reference it on paths that games rarely take
+// (System.Text.Json seeds its own Marvin hash with it). There it fails at run time, and the caller throws
+// CryptographicException.
+int32_t SystemNative_GetCryptographicallySecureRandomBytes(uint8_t* buffer, int32_t bufferLength)
+{
+    return minipal_get_cryptographically_secure_random_bytes(buffer, bufferLength);
+}
+
+int64_t SystemNative_GetTimestamp(void)
+{
+    return minipal_hires_ticks();
+}
+
+int64_t SystemNative_GetLowResolutionTimestamp(void)
+{
+    return minipal_lowres_ticks();
+}
+
+// DateTime.UtcNow: ticks of 100 ns since the Unix epoch.
+int64_t SystemNative_GetSystemTimeAsTicks(void)
+{
+    struct timeval time;
+    if (gettimeofday(&time, NULL) != 0)
+    {
+        return 0;
+    }
+    return (int64_t)time.tv_sec * 10000000 + (int64_t)time.tv_usec * 10;
+}
+
+// Only anonymous private memory is supported. It comes from the heap window that the runtime manages, where
+// inaccessible memory is memory that is not committed, so an accessible range cannot become inaccessible.
+void* SystemNative_MMap(void* address, uint64_t length, int32_t protection, int32_t flags, intptr_t fd, int64_t offset)
+{
+    (void)address; // A hint without MAP_FIXED.
+
+    if (flags != (PAL_MAP_PRIVATE | PAL_MAP_ANONYMOUS) || fd != -1 || offset != 0 ||
+        (protection != PAL_PROT_NONE && protection != (PAL_PROT_READ | PAL_PROT_WRITE)))
+    {
+        errno = ENOTSUP;
+        return NULL;
+    }
+
+    if (length > SIZE_MAX)
+    {
+        errno = ERANGE;
+        return NULL;
+    }
+
+    if (length == 0)
+    {
+        errno = EINVAL;
+        return NULL;
+    }
+
+    void* memory = ConsoleReserveMemory((size_t)length, 0);
+    if (memory == NULL || (protection != PAL_PROT_NONE && !ConsoleCommitMemory(memory, (size_t)length)))
+    {
+        if (memory != NULL)
+        {
+            ConsoleReleaseMemory(memory, (size_t)length);
+        }
+        errno = ENOMEM;
+        return NULL;
+    }
+
+    return memory;
+}
+
+int32_t SystemNative_MUnmap(void* address, uint64_t length)
+{
+    if (length > SIZE_MAX)
+    {
+        errno = ERANGE;
+        return -1;
+    }
+
+    if (!ConsoleReleaseMemory(address, (size_t)length))
+    {
+        errno = EINVAL;
+        return -1;
+    }
+    return 0;
+}
+
+int32_t SystemNative_MProtect(void* address, uint64_t length, int32_t protection)
+{
+    if (protection != (PAL_PROT_READ | PAL_PROT_WRITE))
+    {
+        errno = ENOTSUP;
+        return -1;
+    }
+
+    if (length > SIZE_MAX)
+    {
+        errno = ERANGE;
+        return -1;
+    }
+
+    if (!ConsoleCommitMemory(address, (size_t)length))
+    {
+        errno = ENOMEM;
+        return -1;
+    }
+    return 0;
+}
+
+struct LowLevelMonitor
+{
+    pthread_mutex_t Mutex;
+    pthread_cond_t Condition;
+};
+
+static const clockid_t MonitorClock = CLOCK_MONOTONIC;
+
+LowLevelMonitor* SystemNative_LowLevelMonitor_Create(void)
+{
+    LowLevelMonitor* monitor = (LowLevelMonitor*)malloc(sizeof(LowLevelMonitor));
+    if (monitor == NULL)
+    {
+        return NULL;
+    }
+
+    pthread_condattr_t conditionAttributes;
+    if (pthread_mutex_init(&monitor->Mutex, NULL) != 0)
+    {
+        free(monitor);
+        return NULL;
+    }
+
+    pthread_condattr_init(&conditionAttributes);
+    int error = pthread_condattr_setclock(&conditionAttributes, MonitorClock);
+    if (error == 0)
+    {
+        error = pthread_cond_init(&monitor->Condition, &conditionAttributes);
+    }
+    pthread_condattr_destroy(&conditionAttributes);
+    if (error != 0)
+    {
+        pthread_mutex_destroy(&monitor->Mutex);
+        free(monitor);
+        return NULL;
+    }
+
+    return monitor;
+}
+
+void SystemNative_LowLevelMonitor_Destroy(LowLevelMonitor* monitor)
+{
+    pthread_cond_destroy(&monitor->Condition);
+    pthread_mutex_destroy(&monitor->Mutex);
+    free(monitor);
+}
+
+void SystemNative_LowLevelMonitor_Acquire(LowLevelMonitor* monitor)
+{
+    pthread_mutex_lock(&monitor->Mutex);
+}
+
+void SystemNative_LowLevelMonitor_Release(LowLevelMonitor* monitor)
+{
+    pthread_mutex_unlock(&monitor->Mutex);
+}
+
+void SystemNative_LowLevelMonitor_Wait(LowLevelMonitor* monitor)
+{
+    pthread_cond_wait(&monitor->Condition, &monitor->Mutex);
+}
+
+// pthread_cond_timedwait takes an absolute time on the clock of the condition.
+static struct timespec Deadline(clockid_t clock, int32_t timeoutMilliseconds)
+{
+    struct timespec deadline;
+    clock_gettime(clock, &deadline);
+    uint64_t nanoseconds = (uint64_t)timeoutMilliseconds * 1000 * 1000 + (uint64_t)deadline.tv_nsec;
+    deadline.tv_sec += nanoseconds / (1000 * 1000 * 1000);
+    deadline.tv_nsec = nanoseconds % (1000 * 1000 * 1000);
+    return deadline;
+}
+
+int32_t SystemNative_LowLevelMonitor_TimedWait(LowLevelMonitor* monitor, int32_t timeoutMilliseconds)
+{
+    struct timespec deadline = Deadline(MonitorClock, timeoutMilliseconds);
+    return pthread_cond_timedwait(&monitor->Condition, &monitor->Mutex, &deadline) == 0;
+}
+
+void SystemNative_LowLevelMonitor_Signal_Release(LowLevelMonitor* monitor)
+{
+    pthread_cond_signal(&monitor->Condition);
+    pthread_mutex_unlock(&monitor->Mutex);
+}
+
+// The consoles cannot wait for the value at an address to change (the address arbiter of Horizon cannot wait
+// for a value to be equal), so all waits share one condition. A waiter checks the value under the lock that the
+// waker takes after changing it, so no wake is lost, and a wake that reaches other waiters is one of the spurious
+// wakes that callers handle.
+static pthread_mutex_t s_futexLock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t s_futexCondition = PTHREAD_COND_INITIALIZER;
+
+void SystemNative_LowLevelFutex_WaitOnAddress(int32_t* address, int32_t comparand)
+{
+    pthread_mutex_lock(&s_futexLock);
+    if (__atomic_load_n(address, __ATOMIC_SEQ_CST) == comparand)
+    {
+        pthread_cond_wait(&s_futexCondition, &s_futexLock);
+    }
+    pthread_mutex_unlock(&s_futexLock);
+}
+
+int32_t SystemNative_LowLevelFutex_WaitOnAddressTimeout(int32_t* address, int32_t comparand, int32_t timeoutMilliseconds)
+{
+    // PTHREAD_COND_INITIALIZER waits on CLOCK_REALTIME.
+    struct timespec deadline = Deadline(CLOCK_REALTIME, timeoutMilliseconds);
+    int error = 0;
+    pthread_mutex_lock(&s_futexLock);
+    if (__atomic_load_n(address, __ATOMIC_SEQ_CST) == comparand)
+    {
+        error = pthread_cond_timedwait(&s_futexCondition, &s_futexLock, &deadline);
+    }
+    pthread_mutex_unlock(&s_futexLock);
+    // Like the Linux one, only a timeout is not a wake.
+    return error != ETIMEDOUT;
+}
+
+void SystemNative_LowLevelFutex_WakeByAddressSingle(int32_t* address)
+{
+    (void)address;
+    pthread_mutex_lock(&s_futexLock);
+    pthread_cond_broadcast(&s_futexCondition);
+    pthread_mutex_unlock(&s_futexLock);
+}
+
+int32_t SystemNative_CreateThread(uintptr_t stackSize, void* (*startAddress)(void*), void* parameter)
+{
+    pthread_attr_t attributes;
+    if (pthread_attr_init(&attributes) != 0)
+    {
+        return 0;
+    }
+
+    pthread_attr_setdetachstate(&attributes, PTHREAD_CREATE_DETACHED);
+    // The default stack of 32 KB is too small for managed code, as for the threads of the runtime.
+    int error = pthread_attr_setstacksize(&attributes, stackSize != 0 ? stackSize : 256 * 1024);
+    pthread_t thread;
+    if (error == 0)
+    {
+        error = pthread_create(&thread, &attributes, startAddress, parameter);
+    }
+    pthread_attr_destroy(&attributes);
+    return error == 0;
+}
+
+double SystemNative_GetCpuUtilization(ProcessCpuInformation* previousCpuInfo)
+{
+    // The consoles report no CPU time of a process, so the thread pool sees an idle CPU.
+    (void)previousCpuInfo;
+    return 0;
+}
+
+int32_t SystemNative_SchedGetCpu(void)
+{
+    // The runtime only runs managed code on core 0 (see PalAttachThread).
+    return 0;
+}
+
+void SystemNative_Abort(void)
+{
+    abort();
+}
