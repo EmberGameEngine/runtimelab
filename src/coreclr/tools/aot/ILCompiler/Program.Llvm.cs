@@ -31,7 +31,15 @@ namespace ILCompiler
                 },
                 Get(_command.StackTraceData) == "lines",
                 Get(_command.WasmGlobalBase));
-            context.LlvmStructClassifier = LlvmStructClassifiers.Create(context.Target);
+            // TODO-LLVM: pass Int128 by value by default once the whole test matrix passes with it.
+            bool int128ByValue = false;
+            foreach (string option in Get(_command.CodegenOptions))
+            {
+                if (option.Equals("LlvmInt128ByValue=1", System.StringComparison.OrdinalIgnoreCase))
+                    int128ByValue = true;
+            }
+            context.LlvmInt128ByValue = int128ByValue;
+            context.LlvmStructClassifier = LlvmStructClassifiers.Create(context.Target, int128ByValue);
         }
 
         private static void AddInternalLlvmFeatureSwitches(CompilerTypeSystemContext context, Dictionary<string, bool> featureSwitches)

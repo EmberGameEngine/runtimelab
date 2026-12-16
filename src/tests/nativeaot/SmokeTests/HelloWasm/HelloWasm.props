@@ -43,5 +43,7 @@
 
   <ItemGroup>
     <IlcArg Include="--codegenopt:JitRunLssaTests=1" />
+    <!-- NAOT-LLVM: pass Int128 like "__int128" (TestInt128NativeAbi). -->
+    <IlcArg Include="--codegenopt:LlvmInt128ByValue=1" />
   </ItemGroup>
 </Project>

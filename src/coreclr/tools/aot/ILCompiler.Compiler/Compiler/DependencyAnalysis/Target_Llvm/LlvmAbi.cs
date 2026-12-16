@@ -45,7 +45,7 @@ namespace ILCompiler.DependencyAnalysis.Llvm
         Vector128x2,
         Vector128x3,
         Vector128x4,
-        I128, // NAOT-LLVM: not produced yet; for Int128 in the native ABI.
+        I128, // NAOT-LLVM: Int128 by value in the native ABI (see "ILlvmStructClassifier").
     }
 
     // Implemented by the LLVM node factory. The struct classification is "ILlvmStructClassifier".

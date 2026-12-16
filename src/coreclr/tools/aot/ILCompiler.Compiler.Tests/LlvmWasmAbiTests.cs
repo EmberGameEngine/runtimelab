@@ -62,6 +62,18 @@ namespace ILCompiler.Compiler.Tests
             Assert.Equal(expected, GetSignature(TargetArchitecture.Wasm32, method, native: true));
         }
 
+        [Theory]
+        // With "LlvmInt128ByValue", Int128 is an LLVM i128 in the native ABI, as clang passes "__int128": two i64
+        // parameters, or a hidden result pointer. The managed ABI does not change.
+        [InlineData("NativeWide", true, "i32 i64 i64 i32 f64 -> ")]
+        [InlineData("Exported", true, "i32 i64 i64 i32 -> i64")]
+        [InlineData("NativePair", true, "i32 i32 i32 f32 -> ")]
+        [InlineData("Wide128", false, "i32 i32 i32 i32 -> ")]
+        public void Int128ByValueWasm32(string method, bool native, string expected)
+        {
+            Assert.Equal(expected, GetSignature(TargetArchitecture.Wasm32, method, native, int128ByValue: true));
+        }
+
         [Fact]
         public void SharedGenericMethodTakesTheGenericContext()
         {
@@ -117,9 +129,9 @@ namespace ILCompiler.Compiler.Tests
             Assert.Null(LlvmMethodAbi.GetPrimitiveTypeForTrivialWasmStruct(vector128));
         }
 
-        private static string GetSignature(TargetArchitecture architecture, string name, bool native)
+        private static string GetSignature(TargetArchitecture architecture, string name, bool native, bool int128ByValue = false)
         {
-            var methods = (MetadataType)GetModule(architecture).GetType(U8(Namespace), U8("Methods"));
+            var methods = (MetadataType)GetModule(architecture, int128ByValue).GetType(U8(Namespace), U8("Methods"));
             MethodDesc method = methods.GetMethod(U8(name), null);
             return Format(LlvmMethodAbi.GetWasmFunctionType(method, native ? LlvmFunctionAbiOptions.IsNative : 0));
         }
@@ -130,7 +142,7 @@ namespace ILCompiler.Compiler.Tests
             string.Join(" ", type.Parameters.ToArray().Select(t => t.ToTypeString())) + " -> " +
             string.Join(" ", type.Results.ToArray().Select(t => t.ToTypeString()));
 
-        private static ModuleDesc GetModule(TargetArchitecture architecture)
+        private static ModuleDesc GetModule(TargetArchitecture architecture, bool int128ByValue = false)
         {
             var target = new TargetDetails(architecture, TargetOS.Wasi, TargetAbi.NativeAot, llvmCodegen: true);
             var context = new CompilerTypeSystemContext(target, SharedGenericsMode.CanonicalReferenceTypes, DelegateFeature.All);
@@ -141,7 +153,7 @@ namespace ILCompiler.Compiler.Tests
             };
             context.ReferenceFilePaths = new Dictionary<string, string>();
             context.SetSystemModule(context.GetModuleForSimpleName("Test.CoreLib"));
-            context.LlvmStructClassifier = LlvmStructClassifiers.Create(target);
+            context.LlvmStructClassifier = LlvmStructClassifiers.Create(target, int128ByValue);
             return context.GetModuleForSimpleName("ILCompiler.Compiler.Tests.Assets");
         }
     }
