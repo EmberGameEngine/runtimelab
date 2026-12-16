@@ -135,19 +135,7 @@ namespace System.Runtime.InteropServices.JavaScript
                             task = ((delegate*<Task>)pEntryPoint)();
                         }
 
-                        TaskCompletionSource<int> tcs = new TaskCompletionSource<int>();
-                        task.ContinueWith(t =>
-                        {
-                            if (t.IsFaulted)
-                            {
-                                tcs.SetException(t.Exception);
-                            }
-                            else
-                            {
-                                tcs.SetResult(0);
-                            }
-                        }, TaskScheduler.Default);
-                        return tcs.Task;
+                        return AwaitTask(task);
 
                     case TaskOfInt:
                         if (sigArgsType == Args)
@@ -164,6 +152,14 @@ namespace System.Runtime.InteropServices.JavaScript
             {
                 return Task.FromException<int>(e);
             }
+        }
+
+        // NAOT-LLVM: the exit code of a "Task" entry point is zero. A canceled task stays canceled, and a faulted one
+        // keeps its own exception instead of an aggregate of the aggregate.
+        private static async Task<int> AwaitTask(Task task)
+        {
+            await task;
+            return 0;
         }
 
         // The real implementation will be provided by the source generator and preferred over this one by overload resolution.
