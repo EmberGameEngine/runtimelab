@@ -269,7 +269,8 @@ public:
 
     uint16_t RawGetComponentSize()
     {
-        return m_usComponentSize;
+        // The low half of m_uFlags, which is not at offset 0 on a big-endian target.
+        return (uint16_t)m_uFlags;
     }
 
     uint16_t GetComponentSize()

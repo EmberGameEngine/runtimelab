@@ -71,8 +71,7 @@ public:
     void InitializeFreeObject()
     {
         m_baseSize = 3 * sizeof(void *);
-        m_flags = MTFlag_HasComponentSize | MTFlag_IsArray;
-        m_componentSize = 1;
+        m_flags = MTFlag_HasComponentSize | MTFlag_IsArray | 1;
     }
 
     uint32_t GetBaseSize()
@@ -82,7 +81,8 @@ public:
 
     uint16_t RawGetComponentSize()
     {
-        return m_componentSize;
+        // The low half of m_flags, which is not at offset 0 on a big-endian target.
+        return (uint16_t)m_flags;
     }
 
     bool Collectible()

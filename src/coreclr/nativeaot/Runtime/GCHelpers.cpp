@@ -149,8 +149,7 @@ bool InitializeGC()
 
 void MethodTable::InitializeAsGcFreeType()
 {
-    m_uFlags = ParameterizedEEType | HasComponentSizeFlag;
-    m_usComponentSize = 1;
+    m_uFlags = ParameterizedEEType | HasComponentSizeFlag | 1;
     m_uBaseSize = sizeof(Array) + SYNC_BLOCK_SKEW;
 }
 

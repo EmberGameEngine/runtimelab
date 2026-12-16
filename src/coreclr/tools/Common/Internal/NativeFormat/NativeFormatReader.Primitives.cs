@@ -17,32 +17,47 @@ namespace Internal.NativeFormat
     {
         public static byte ReadUInt8(ref byte* stream)
         {
-            byte result = *(stream); // Assumes little endian and unaligned access
+            byte result = *(stream);
             stream++;
             return result;
         }
 
         public static ushort ReadUInt16(ref byte* stream)
         {
-            ushort result = Unsafe.ReadUnaligned<ushort>(stream); // Assumes little endian and unaligned access
+            // The format is little-endian. Assumes unaligned access.
+            ushort result = Unsafe.ReadUnaligned<ushort>(stream);
+#if BIGENDIAN
+            result = (ushort)((result >> 8) | (result << 8));
+#endif
             stream += 2;
             return result;
         }
 
         public static uint ReadUInt32(ref byte* stream)
         {
-            uint result = Unsafe.ReadUnaligned<uint>(stream); // Assumes little endian and unaligned access
+            uint result = Unsafe.ReadUnaligned<uint>(stream);
+#if BIGENDIAN
+            result = ReverseEndianness(result);
+#endif
             stream += 4;
             return result;
         }
 
         public static ulong ReadUInt64(ref byte* stream)
         {
-            ulong result = Unsafe.ReadUnaligned<ulong>(stream); // Assumes little endian and unaligned access
+            ulong result = Unsafe.ReadUnaligned<ulong>(stream);
+#if BIGENDIAN
+            result = ((ulong)ReverseEndianness((uint)result) << 32) | ReverseEndianness((uint)(result >> 32));
+#endif
             stream += 8;
             return result;
         }
 
+#if BIGENDIAN
+        private static uint ReverseEndianness(uint value) =>
+            (value >> 24) | ((value >> 8) & 0xFF00) | ((value << 8) & 0xFF0000) | (value << 24);
+
+#endif
         public static unsafe float ReadFloat(ref byte* stream)
         {
             uint value = ReadUInt32(ref stream);
