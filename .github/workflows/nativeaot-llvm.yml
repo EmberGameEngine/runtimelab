@@ -19,6 +19,7 @@
 #   target-<os>-threads     per target, on Linux: the separate threaded runtime package (WasmEnableThreads)
 #   runtime-tests-<os>-threads  after target-<os>-threads and host-linux: the threads smoke tests
 #   library-tests-linux     after target and host-linux: the library tests, one job per test project
+#   library-tests-wasi-threads  after target-wasi-threads and host-linux: System.Threading.Tests with threads
 #   native-windows          after host-windows: the win-x64 native LLVM runtime packages and smoke tests;
 #                           on pull requests only when the native LLVM code changed (see build-id)
 #   publish                 after target, the host jobs and the smoke tests (not the runtime tests);
@@ -1495,6 +1496,82 @@ jobs:
             artifacts/log/**
             artifacts/tests/coreclr/browser.wasm.${{ env.BUILD_CONFIG }}/**/xharness-output/**
           retention-days: 7
+
+  # System.Threading.Tests on the threaded WASI runtime, with wasi-threads and four processors.
+  # NAOT-LLVM: like runtime-tests-wasi-threads, this installs the wasmtime of
+  # eng/pipelines/runtimelab/wasmtime-threads-version.txt, which still has wasi-threads (-S threads), see
+  # docs/using-nativeaot/wasi-threads.md and https://github.com/GerardSmit/runtimelab/issues/132.
+  library-tests-wasi-threads:
+    name: System.Threading.Tests on wasmtime, threads (linux-x64 host)
+    needs: [build-id, target-wasi-threads, host-linux]
+    if: >-
+      !cancelled() && github.event_name != 'schedule' &&
+      (needs.target-wasi-threads.result == 'success' || needs.build-id.outputs.target-wasi-threads-run != '') &&
+      (needs.host-linux.result == 'success' || needs.build-id.outputs.host-linux-run != '')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      # Makes eng/testing/FindWasmHostExecutable.sh run the tests with wasi-threads, and passes the
+      # processor count on to the guest (WASI has no API for it).
+      WASM_ENABLE_THREADS: 'true'
+      DOTNET_PROCESSOR_COUNT: '4'
+      TEST_PROJECT: src/libraries/System.Threading/tests/System.Threading.Tests.csproj
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - uses: ./.github/actions/install-wasm-tools
+        with:
+          target-os: wasi
+          install-dir: ${{ runner.temp }}/wasm-tools
+          test-tools: 'true'
+          wasmtime-threads: 'true'
+
+      - name: Download the in-tree build
+        uses: actions/download-artifact@v4
+        with:
+          name: intree-wasi-wasm-threads
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.build-id.outputs.target-wasi-threads-run || github.run_id }}
+          path: ${{ runner.temp }}/intree
+
+      - name: Download the compiler
+        uses: actions/download-artifact@v4
+        with:
+          name: ilc-linux-x64
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.build-id.outputs.host-linux-run || github.run_id }}
+          path: ${{ runner.temp }}/ilc
+
+      - name: Extract the in-tree build and the compiler
+        run: |
+          tar -xf "$RUNNER_TEMP/intree/bin.tar"
+          tar -xf "$RUNNER_TEMP/ilc/ilc.tar"
+
+      # The compiler of the host job is the published one, which a local build does not look for.
+      # Shorter than the job's timeout, so that the logs are still uploaded when the tests hang.
+      - name: Build and run the tests
+        timeout-minutes: 60
+        run: >-
+          ./dotnet.sh build /t:Test "$TEST_PROJECT" -c $BUILD_CONFIG
+          /p:TargetOS=wasi /p:TargetArchitecture=wasm /p:TestNativeAot=true
+          /p:RuntimeConfiguration=$BUILD_CONFIG /p:WasmEnableThreads=true
+          /p:CoreCLRCrossILCompilerDir="$GITHUB_WORKSPACE/artifacts/bin/coreclr/linux.x64.$BUILD_CONFIG/ilc-published/"
+
+      - name: Upload the logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: logs-library-tests-wasi-threads
+          path: |
+            artifacts/bin/System.Threading.Tests/**/testResults.xml
+            artifacts/log/**
+          if-no-files-found: ignore
+          retention-days: 3
 
   # The library tests which dotnet/runtime runs for WebAssembly with AOT: the smoke set for browser (in Chrome)
   # and the limited set for WASI, together with the tests of the JS interop in NodeJS.

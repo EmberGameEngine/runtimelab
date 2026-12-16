@@ -138,4 +138,5 @@ The RID stays unchanged. The build looks up the threaded runtime under
 `runtimes/multithread.<rid>`. Omitting the property and reference keeps the
 single-threaded runtime. Browser builds require shared memory and web workers,
 typically with COOP and COEP response headers. WASI builds use the preview 1
-threads sysroot and require a host implementing `wasi.thread-spawn`.
+threads sysroot and require a host implementing `wasi.thread-spawn`, see
+[threads on WASI](wasi-threads.md).

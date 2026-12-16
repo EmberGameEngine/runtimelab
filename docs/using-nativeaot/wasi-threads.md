@@ -2,7 +2,11 @@
 
 Setting `WasmEnableThreads` to `true` builds a `wasi-wasm` app with managed threads. It builds a WASI preview 1 core module with shared memory that creates threads with [wasi-threads](https://github.com/WebAssembly/wasi-threads) (`wasm32-wasip1-threads`). The support is experimental: it is the only way to run threads on WASI today, and what comes after wasi-threads is not usable yet (see [the road to component model threads](#the-road-to-component-model-threads)).
 
-Because wasi-threads is a preview 1 feature, a threaded app can't use the preview 2 APIs. It has no sockets, name resolution or `System.Net.Http` calls that need `wasi:http`.
+Because wasi-threads is a preview 1 feature, a threaded app can't use the preview 2 APIs: a module that imports one fails to start. The threaded build leaves them out:
+
+- It has no sockets or name resolution, and `HttpClient` calls that need `wasi:http` throw `PlatformNotSupportedException`.
+- An async `Main` blocks the main thread until its task completes, like on other platforms with threads, instead of running the preview 2 event loop (`wasi:io/poll`). Timers and the thread pool run on their own threads.
+- Awaiting a preview 2 pollable from generated WASI bindings (through `Thread.RegisterWasiPollableHandle`) throws `PlatformNotSupportedException`.
 
 ## Running a threaded app
 
