@@ -4462,6 +4462,14 @@ inline bool wasm_gc_large_soh_layout()
 #define INITIAL_ALLOC ((size_t)(wasm_gc_large_soh_layout() ? (1024*1024*8) : (1024*1024*4)))
 #define LHEAP_ALLOC   ((size_t)(wasm_gc_large_soh_layout() ? (1024*1024*2) : (1024*1024*4)))
 
+#elif defined(TARGET_PSP)
+
+// NAOT-LLVM: the PSP has no MMU, so the window that the GC reserves its segments in is memory taken at
+// startup, and the PSP-1000 has 24 MB for the whole application. The 48 MB of the default segments would not
+// fit: these reserve 4 MB at startup, and the heap grows by 2 MB segments. GCSegmentSize still overrides them.
+#define INITIAL_ALLOC ((size_t)(1024*1024*2))
+#define LHEAP_ALLOC   ((size_t)(1024*1024))
+
 #else
 
 #define INITIAL_ALLOC ((size_t)(1024*1024*16))

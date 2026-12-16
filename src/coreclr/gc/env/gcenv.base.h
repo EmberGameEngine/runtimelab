@@ -181,6 +181,12 @@ typedef DWORD (WINAPI *PTHREAD_START_ROUTINE)(void* lpThreadParameter);
  #define MemoryBarrier __sync_synchronize
 #endif // __arm__ || __aarch64__
 
+#ifdef __mips__
+ // NAOT-LLVM: the PSP. MIPS II has no spin-wait hint.
+ #define YieldProcessor()
+ #define MemoryBarrier __sync_synchronize
+#endif // __mips__
+
 #if TARGET_WASM
  #define YieldProcessor()
  #define MemoryBarrier __sync_synchronize

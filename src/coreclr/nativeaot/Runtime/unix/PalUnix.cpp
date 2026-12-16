@@ -124,6 +124,10 @@ static int32_t HorizonGetProcessorId()
 }
 #endif
 
+#ifdef TARGET_PSP
+#include <pspthreadman.h>
+#endif
+
 using std::nullptr_t;
 
 #define INVALID_HANDLE_VALUE    ((HANDLE)(intptr_t)-1)
@@ -995,6 +999,7 @@ char* PalCopyTCharAsChar(const TCHAR* toCopy)
 
 #ifdef TARGET_CONSOLE
 // The consoles cannot change the protection of heap pages: an inaccessible page is a page that is not committed.
+// On the PSP, such a page stays accessible (see gcenv.console.cpp).
 _Ret_maybenull_ _Post_writable_byte_size_(size) void* PalVirtualAlloc(size_t size, uint32_t protect)
 {
     if (protect != PAGE_READWRITE)
@@ -1390,6 +1395,15 @@ bool PalGetMaximumStackBounds(_Out_ void** ppStackLowOut, _Out_ void** ppStackHi
         pStackLowOut = (uint8_t*)thread + ALIGN_UP(sizeof(HorizonThread), alignment);
         pStackHighOut = thread->stackTop;
     }
+#elif defined(TARGET_PSP)
+    SceKernelThreadInfo info;
+    info.size = sizeof(info);
+    if (sceKernelReferThreadStatus(sceKernelGetThreadId(), &info) < 0)
+    {
+        return false;
+    }
+    pStackLowOut = info.stack;
+    pStackHighOut = (uint8_t*)info.stack + info.stackSize;
 #elif defined(__APPLE__)
     // This is a Mac specific method
     pStackHighOut = pthread_get_stackaddr_np(pthread_self());

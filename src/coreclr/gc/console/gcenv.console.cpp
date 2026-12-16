@@ -1,7 +1,7 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
-// The GC OS interface for the consoles, starting with Horizon (Nintendo 3DS). Replaces gcenv.unix.cpp.
+// The GC OS interface for the consoles, Horizon (Nintendo 3DS) and the PSP. Replaces gcenv.unix.cpp.
 
 #include <cstdint>
 #include <cstddef>
@@ -33,6 +33,9 @@ extern "C"
 #include <3ds/svc.h>
 #include <3ds/os.h>
 }
+#elif defined(TARGET_PSP)
+#include <pspsysmem.h>
+#include <pspthreadman.h>
 #endif
 
 #include "consolememory.h"
@@ -48,12 +51,24 @@ static const size_t BitsPerWord = 32;
 //
 // On Horizon, the window is the part of the heap area above libctru's heap. Committing maps pages there and
 // decommitting gives them back to the system.
+//
+// The PSP has no MMU. The window is one block of the user partition that the runtime allocates at startup, so
+// committing only marks and zeroes pages, and decommitting only unmarks them: the system cannot take them back.
 #if defined(TARGET_HORIZON)
 // libctru allocates its heap at the start of the heap area and sizes it at startup.
 extern "C" uint32_t __ctru_heap;
 extern "C" uint32_t __ctru_heap_size;
 
 static const size_t MaxWindowPageCount = (OS_HEAP_AREA_END - OS_HEAP_AREA_BEGIN) / PageSize;
+#elif defined(TARGET_PSP)
+// The size of the window. The host can set it, like newlib's _newlib_heap_size_user.
+extern "C" __attribute__((weak)) uint32_t _nativeaot_memory_size;
+#if defined(TARGET_PSP)
+// The PSP has 24 MB of user memory, and 52 MB on the later models when PARAM.SFO sets MEMSIZE.
+static const uint32_t DefaultWindowSize = 8 * 1024 * 1024;
+
+static const size_t MaxWindowPageCount = (size_t)64 * 1024 * 1024 / PageSize;
+#endif
 #endif
 
 static uint32_t s_reservedPages[MaxWindowPageCount / BitsPerWord];
@@ -127,7 +142,8 @@ static bool MapPages(size_t first, size_t count, bool map)
     }
 #endif
 
-    // The GC needs zeroed memory, and whether Horizon clears the pages it maps is not documented.
+    // The GC needs zeroed memory. Whether Horizon clears the pages it maps is not documented, and on the
+    // PSP a decommitted page keeps what was written to it, for example by a stack overflow into a guard page.
     if (map)
     {
         memset((void*)PageAddress(first), 0, size);
@@ -276,6 +292,21 @@ static void GetCommitValues(uint64_t* limit, uint64_t* used)
     }
     svcCloseHandle(resourceLimit);
 }
+#elif defined(TARGET_PSP)
+// The memory that the runtime can use is the window, whatever the rest of the system has free.
+static void GetCommitValues(uint64_t* limit, uint64_t* used)
+{
+    size_t committedPages = 0;
+    pthread_mutex_lock(&s_windowLock);
+    for (size_t word = 0; word < s_windowPageCount / BitsPerWord; word++)
+    {
+        committedPages += __builtin_popcount(s_committedPages[word]);
+    }
+    pthread_mutex_unlock(&s_windowLock);
+
+    *limit = (uint64_t)s_windowPageCount * PageSize;
+    *used = (uint64_t)committedPages * PageSize;
+}
 #endif
 
 bool GCToOSInterface::Initialize()
@@ -287,6 +318,25 @@ bool GCToOSInterface::Initialize()
         return false;
     }
     s_windowPageCount = (OS_HEAP_AREA_END - s_windowBase) / PageSize;
+#elif defined(TARGET_PSP)
+    // User memory blocks are whole pages. A whole number of bitmap words keeps GetCommitValues simple.
+    size_t size = &_nativeaot_memory_size != nullptr ? _nativeaot_memory_size : DefaultWindowSize;
+    size = ALIGN_UP(size, PageSize * BitsPerWord);
+    if (size > MaxWindowPageCount * PageSize)
+    {
+        return false;
+    }
+
+#if defined(TARGET_PSP)
+    // Partition 2 is user memory. Its blocks are aligned to 256 bytes, so take a page more to align the window.
+    SceUID block = sceKernelAllocPartitionMemory(2, "NativeAOT", PSP_SMEM_Low, (SceSize)(size + PageSize), nullptr);
+    if (block < 0)
+    {
+        return false;
+    }
+    s_windowBase = ALIGN_UP((uintptr_t)sceKernelGetBlockHeadAddr(block), PageSize);
+#endif
+    s_windowPageCount = size / PageSize;
 #endif
 
     return minipal_initialize_memory_barrier_process_wide();
@@ -308,6 +358,8 @@ uint32_t GCToOSInterface::GetCurrentProcessId()
     u32 processId;
     svcGetProcessId(&processId, CUR_PROCESS_HANDLE);
     return processId;
+#else
+    return getpid();
 #endif
 }
 
@@ -335,6 +387,8 @@ void GCToOSInterface::DebugBreak()
 {
 #if defined(TARGET_HORIZON)
     svcBreak(USERBREAK_ASSERT);
+#else
+    __builtin_trap();
 #endif
 }
 
@@ -342,6 +396,8 @@ void GCToOSInterface::Sleep(uint32_t sleepMSec)
 {
 #if defined(TARGET_HORIZON)
     svcSleepThread((s64)sleepMSec * 1000000);
+#elif defined(TARGET_PSP)
+    sceKernelDelayThread((SceUInt)sleepMSec * 1000);
 #endif
 }
 
@@ -350,6 +406,9 @@ void GCToOSInterface::YieldThread(uint32_t switchCount)
 #if defined(TARGET_HORIZON)
     // A zero sleep only yields to threads of the same priority; Horizon does not time-slice.
     svcSleepThread(0);
+#else
+    // pthread-embedded sleeps for 1 ms, which also lets threads of a lower priority run.
+    sched_yield();
 #endif
 }
 
@@ -409,8 +468,8 @@ bool GCToOSInterface::GetWriteWatch(bool resetState, void* address, size_t size,
 
 size_t GCToOSInterface::GetCacheSizePerLogicalCpu(bool trueSize)
 {
-#if defined(TARGET_HORIZON)
-    // The ARM11 MPCore of the original 3DS has no L2 cache; this sizes the first
+#if defined(TARGET_HORIZON) || defined(TARGET_PSP)
+    // The ARM11 MPCore of the original 3DS and the Allegrex of the PSP have no L2 cache; this sizes the first
     // generation budget.
     return 256 * 1024;
 #endif
@@ -474,6 +533,8 @@ void GCToOSInterface::GetMemoryStatus(uint64_t restricted_limit, uint32_t* memor
 
 #if defined(TARGET_HORIZON)
 // The runtime only runs managed code on core 0 (see PalAttachThread).
+static const uint32_t ProcessorCount = 1;
+#elif defined(TARGET_PSP)
 static const uint32_t ProcessorCount = 1;
 #endif
 

@@ -3,17 +3,18 @@
 # artifacts/bin/coreclr/<os>.arm.Release/aotsdk. The managed libraries come from the linux-arm build, in the
 # artifacts of this repository or in MANAGED_ARTIFACTS. The consoles take System.Security.Cryptography from the
 # browser build of this repository instead: managed hashes and RandomNumberGenerator through System.Native, where
-# the Unix build would load OpenSSL at run time. Called by eng/horizon/build-sdk.sh, which sets up the console's SDK.
+# the Unix build would load OpenSSL at run time. Called by eng/horizon/build-sdk.sh and
+# eng/psp/build-sdk.sh, which set up the console's SDK.
 #
 # clang and the LLVM tools come from LLVM_BIN, or else from the PATH.
 #
-# Usage: build-console-sdk.sh <horizon>
+# Usage: build-console-sdk.sh <horizon|psp>
 set -euo pipefail
 
 os="${1:-}"
 case "$os" in
-  horizon) ;;
-  *) echo "usage: $0 <horizon>" >&2; exit 1 ;;
+  horizon|psp) ;;
+  *) echo "usage: $0 <horizon|psp>" >&2; exit 1 ;;
 esac
 repo="$(cd "$(dirname "$0")/../.." && pwd -P)"
 if [[ -n "${LLVM_BIN:-}" ]]; then

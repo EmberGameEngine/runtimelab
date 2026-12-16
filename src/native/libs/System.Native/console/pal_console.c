@@ -224,7 +224,12 @@ struct LowLevelMonitor
     pthread_cond_t Condition;
 };
 
+#if defined(__psp__)
+// pthread-embedded accepts the clock of a condition, but always takes its deadlines on CLOCK_REALTIME.
+static const clockid_t MonitorClock = CLOCK_REALTIME;
+#else
 static const clockid_t MonitorClock = CLOCK_MONOTONIC;
+#endif
 
 LowLevelMonitor* SystemNative_LowLevelMonitor_Create(void)
 {
