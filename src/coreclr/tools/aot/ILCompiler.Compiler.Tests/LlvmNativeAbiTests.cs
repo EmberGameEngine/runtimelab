@@ -146,6 +146,7 @@ namespace ILCompiler.Compiler.Tests
             };
             context.ReferenceFilePaths = new Dictionary<string, string>();
             context.SetSystemModule(context.GetModuleForSimpleName("Test.CoreLib"));
+            context.LlvmStructClassifier = LlvmStructClassifiers.Create(target);
             return context.GetModuleForSimpleName("ILCompiler.Compiler.Tests.Assets");
         }
     }

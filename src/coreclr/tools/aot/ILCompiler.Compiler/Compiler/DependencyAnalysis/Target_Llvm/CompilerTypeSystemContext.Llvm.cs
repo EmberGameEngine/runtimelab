@@ -19,6 +19,18 @@ namespace ILCompiler
         public LlvmMethodLevelVirtualUnwindModel LlvmMethodLevelVirtualUnwindModel => _llvmMethodLevelVirtualUnwindModel.Value;
         public uint WasmGlobalBase => _wasmGlobalBase.Value;
 
+        private ILlvmStructClassifier _llvmStructClassifier;
+
+        /// <summary>
+        /// The struct classifier of the target. It is set by the host (ILCompiler.RyuJit's "LlvmStructClassifiers"),
+        /// since the classifiers reuse code of that assembly.
+        /// </summary>
+        public ILlvmStructClassifier LlvmStructClassifier
+        {
+            get => _llvmStructClassifier ?? throw new InvalidOperationException("The LLVM struct classifier is not set");
+            set => _llvmStructClassifier = value;
+        }
+
         public void InitializeLlvmCompilationOptions(
             LlvmMethodLevelVirtualUnwindModel? virtualUnwindModel,
             bool stackTracesEnabled,

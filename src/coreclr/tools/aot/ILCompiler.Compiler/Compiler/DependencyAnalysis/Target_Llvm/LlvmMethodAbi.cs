@@ -29,7 +29,12 @@ namespace ILCompiler.DependencyAnalysis.Wasm
         public static WasmValueType GetWasmReturnType(MethodDesc method, out bool isPassedByRef) =>
             GetWasmReturnType(method.Signature.ReturnType, out isPassedByRef);
 
-        public static TypeDesc GetPrimitiveTypeForTrivialWasmStruct(TypeDesc type)
+        // The scalar a struct is passed as in the managed ABI, or null. See "ILlvmStructClassifier".
+        public static TypeDesc GetPrimitiveTypeForTrivialWasmStruct(TypeDesc type) =>
+            ((CompilerTypeSystemContext)type.Context).LlvmStructClassifier.GetScalarType(type);
+
+        // The managed rule of the native targets: a struct that wraps a single scalar, possibly nested, without padding.
+        public static TypeDesc GetPrimitiveTypeForTrivialStruct(TypeDesc type)
         {
             int size = type.GetElementSize().AsInt;
             if (size <= sizeof(double) && int.IsPow2(size))

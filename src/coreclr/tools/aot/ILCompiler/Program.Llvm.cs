@@ -8,6 +8,7 @@ using ILCompiler.DependencyAnalysis;
 using ILCompiler.DependencyAnalysis.Llvm;
 
 using Internal.IL;
+using Internal.JitInterface;
 using Internal.TypeSystem;
 
 namespace ILCompiler
@@ -30,6 +31,7 @@ namespace ILCompiler
                 },
                 Get(_command.StackTraceData) == "lines",
                 Get(_command.WasmGlobalBase));
+            context.LlvmStructClassifier = LlvmStructClassifiers.Create(context.Target);
         }
 
         private static void AddInternalLlvmFeatureSwitches(CompilerTypeSystemContext context, Dictionary<string, bool> featureSwitches)

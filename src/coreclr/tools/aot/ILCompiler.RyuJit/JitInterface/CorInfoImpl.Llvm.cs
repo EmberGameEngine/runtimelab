@@ -202,7 +202,7 @@ namespace Internal.JitInterface
 
             bool isReturn = use is CorInfoLlvmStructUse.CORINFO_LLVM_NATIVE_RETURN or CorInfoLlvmStructUse.CORINFO_LLVM_VECTORCALL_RETURN;
             bool vectorCall = use is CorInfoLlvmStructUse.CORINFO_LLVM_VECTORCALL_ARG or CorInfoLlvmStructUse.CORINFO_LLVM_VECTORCALL_RETURN;
-            LlvmValueType nativeType = LlvmNativeAbi.ClassifyStruct(type, isReturn, vectorCall);
+            LlvmValueType nativeType = ((CompilerTypeSystemContext)type.Context).LlvmStructClassifier.ClassifyNativeStruct(type, isReturn, vectorCall);
             if (fields != null)
             {
                 ReadOnlySpan<LlvmValueType> elements = LlvmAbi.GetStructFields(nativeType);

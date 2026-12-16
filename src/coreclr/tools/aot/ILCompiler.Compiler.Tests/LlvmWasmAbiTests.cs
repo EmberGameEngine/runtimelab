@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Linq;
 using ILCompiler.DependencyAnalysis.Wasm;
 using Internal.IL;
+using Internal.JitInterface;
 using Internal.TypeSystem;
 using Xunit;
 
@@ -140,6 +141,7 @@ namespace ILCompiler.Compiler.Tests
             };
             context.ReferenceFilePaths = new Dictionary<string, string>();
             context.SetSystemModule(context.GetModuleForSimpleName("Test.CoreLib"));
+            context.LlvmStructClassifier = LlvmStructClassifiers.Create(target);
             return context.GetModuleForSimpleName("ILCompiler.Compiler.Tests.Assets");
         }
     }
