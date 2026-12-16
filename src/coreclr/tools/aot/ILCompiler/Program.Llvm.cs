@@ -19,15 +19,27 @@ namespace ILCompiler
             if (!context.Target.IsLlvmCodegen)
                 return;
 
+            LlvmMethodLevelVirtualUnwindModel? virtualUnwindModel = Get(_command.LlvmMethodLevelVirtualUnwindModel);
+            bool stackTracesEnabled = Get(_command.StackTraceData) switch
+            {
+                null or "none" => false,
+                "frames" => true,
+                "lines" => true,
+                _ => throw new CommandLineException($"Unknown stack trace data: {Get(_command.StackTraceData)}"),
+            };
+
+            // NAOT-LLVM: WASI has no native virtual unwind API, so the native model would produce empty stack traces.
+            if (context.Target.OperatingSystem == TargetOS.Wasi && stackTracesEnabled &&
+                virtualUnwindModel == LlvmMethodLevelVirtualUnwindModel.Native)
+            {
+                throw new CommandLineException(
+                    "The 'native' method-level virtual unwind model is not supported on WASI with stack traces enabled: " +
+                    "WASI has no native virtual unwind API. Use 'precise' (the default) or disable stack trace data.");
+            }
+
             context.InitializeLlvmCompilationOptions(
-                Get(_command.LlvmMethodLevelVirtualUnwindModel),
-                Get(_command.StackTraceData) switch
-                {
-                    null or "none" => false,
-                    "frames" => true,
-                    "lines" => true,
-                    _ => throw new CommandLineException($"Unknown stack trace data: {Get(_command.StackTraceData)}"),
-                },
+                virtualUnwindModel,
+                stackTracesEnabled,
                 Get(_command.StackTraceData) == "lines",
                 Get(_command.WasmGlobalBase));
         }
