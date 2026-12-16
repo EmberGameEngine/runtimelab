@@ -331,6 +331,10 @@ internal unsafe partial class Program
         TestStaticPInvokeOverloadedInDifferentModules();
 
         TestWasmImportAbiCompatibleSignatures();
+
+        TestWasmImportWithoutPreserveSig();
+
+        TestWasmImportsWithCollidingJoinedNames();
 #endif
 
         TestNativeCallsWithMismatchedSignatures();
@@ -2250,6 +2254,38 @@ internal unsafe partial class Program
 
     [DllImport("ModuleName1", EntryPoint = "CommonWasmImportFunctionName"), WasmImportLinkage]
     private static extern uint CallWasmImportAbiCompatFunctionWitUint(uint arg);
+
+    // NAOT-LLVM: the import type is the marshalled native signature ('int Ping(int)'), not the managed 'void Ping(int)'.
+    [DllImport("ModuleName", EntryPoint = "Ping", PreserveSig = false), WasmImportLinkage]
+    private static extern void WasmImportPing(int hresult);
+
+    private static void TestWasmImportWithoutPreserveSig()
+    {
+        StartTest("Wasm import with PreserveSig = false");
+        WasmImportPing(0);
+        try
+        {
+            WasmImportPing(unchecked((int)0x80004005));
+            FailTest("Failing HRESULT did not throw");
+        }
+        catch (COMException e) when (e.HResult == unchecked((int)0x80004005))
+        {
+            PassTest();
+        }
+    }
+
+    // NAOT-LLVM: "a_b" + "c" and "a" + "b_c" join to the same string.
+    [DllImport("CollideModule_a_b", EntryPoint = "c"), WasmImportLinkage]
+    private static extern int WasmImportCollide1();
+
+    [DllImport("CollideModule_a", EntryPoint = "b_c"), WasmImportLinkage]
+    private static extern int WasmImportCollide2();
+
+    private static void TestWasmImportsWithCollidingJoinedNames()
+    {
+        StartTest("Wasm imports with colliding joined names");
+        EndTest(WasmImportCollide1() == 11 && WasmImportCollide2() == 22);
+    }
 
     private static void TestWasmImportAbiCompatibleSignatures()
     {
