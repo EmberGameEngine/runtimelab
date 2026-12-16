@@ -159,6 +159,9 @@ The .NET Foundation licenses this file to you under the MIT license.
     <!-- Threads on WASI use wasi-threads, which is only defined for WASI preview 1 and links with wasm-ld. -->
     <IlcLlvmTarget Condition="'$(_targetOS)' == 'wasi' and '$(WasmEnableThreads)' == 'true'">wasm32-unknown-wasip1-threads</IlcLlvmTarget>
     <LinkerFlavor Condition="'$(LinkerFlavor)' == '' and '$(_targetOS)' == 'wasi' and '$(WasmEnableThreads)' == 'true'">lld</LinkerFlavor>
+    <!-- NAOT-LLVM: WASI has no API for the number of processors, so the runtime reports 1 unless the app sets it. A threaded
+      app gets 4 by default, so the thread pool starts with workers to spare; DOTNET_PROCESSOR_COUNT still overrides it. -->
+    <WasmProcessorCount Condition="'$(WasmProcessorCount)' == '' and '$(_targetOS)' == 'wasi' and '$(WasmEnableThreads)' == 'true'">4</WasmProcessorCount>
     <!-- NAOT-LLVM: the linear memory layout only applies to WASM, the other LLVM targets use the native stack and image layout. -->
     <IlcWasmStackSize Condition="'$(_targetArchitecture)' == 'wasm'">1048576</IlcWasmStackSize> <!-- 1MB -->
     <IlcWasmStackSize Condition="'$(_targetArchitecture)' == 'wasm' and '$(EmccStackSize)' != ''">$(EmccStackSize)</IlcWasmStackSize>
@@ -456,6 +459,7 @@ The .NET Foundation licenses this file to you under the MIT license.
       <IlcArg Condition="'$(IlcWasmGlobalBase)' != ''" Include="--wasm-global-base:$(IlcWasmGlobalBase)" />
       <!-- NAOT-LLVM: leave the hash codes of generic instantiations, arrays, pointers and byrefs out of their MethodTables (computed at runtime); they don't compress. -->
       <IlcArg Condition="'$(_targetArchitecture)' == 'wasm' and '$(IlcOmitCompositeTypeHashCodes)' != 'false'" Include="--omitcompositetypehashcodes" />
+      <IlcArg Condition="'$(_targetOS)' == 'wasi' and '$(WasmProcessorCount)' != ''" Include="--runtimeopt:PROCESSOR_COUNT=$(WasmProcessorCount)" />
       <IlcArg Condition="'$(_targetOS)' == 'wasi' and '$(WasiMaximumMemory)' != ''" Include="--runtimeopt:GCWasmMaximumMemory=$([System.Int64]::Parse('$(WasiMaximumMemory)').ToString('x'))" />
       <!-- NAOT-LLVM: the large GC segment layout (see "WasmGCSegmentLayout" in browser-size.md). -->
       <IlcArg Condition="'$(_targetArchitecture)' == 'wasm' and '$(WasmGCSegmentLayout)' == 'large'" Include="--runtimeopt:GCWasmSegmentLayout=1" />
