@@ -59,7 +59,7 @@ on:
     paths-ignore:
       - '**.md'
       - 'docs/**'
-  # Nightly, for the GC tests (gc-tests-wasi). The other jobs, except the ones the GC tests need, do not run.
+  # Nightly, for the GC tests (gc-tests-wasi, gc-tests-browser). The other jobs, except the ones the GC tests need, do not run.
   schedule:
     - cron: '17 2 * * *'
   workflow_dispatch:
@@ -987,6 +987,103 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: logs-gc-tests-wasi-${{ matrix.label }}
+          path: |
+            artifacts/log/**
+            artifacts/naot-llvm-gc-tests/**
+          retention-days: 7
+
+  # The GC tests of src/tests/GC, built for the browser and run under Node.js with eng/pipelines/runtimelab/run-gc-tests.ps1, which
+  # passes the GC settings that the regular test scripts cannot (the regular ones do not forward the test's
+  # DOTNET_* variables to Node.js). Too slow for pull requests (heap verification
+  # and GC stress take 15-20 minutes for the set): pushes to the default branch, the nightly run, and manual
+  # runs of other branches. Not a publish gate, but a failure turns the run red.
+  # Same coverage as gc-tests-wasi. Modes: plain and heap verification (DOTNET_HeapVerify=1); LLVM JIT GC stress plus heap verification.
+  gc-tests-browser:
+    name: browser-wasm GC tests, ${{ matrix.name }} (linux-x64 host)
+    needs: [build-id, target, host-linux]
+    if: >-
+      !cancelled() &&
+      (github.event_name == 'schedule' ||
+       (github.event_name == 'push' && github.ref == 'refs/heads/feature/NativeAOT-LLVM') ||
+       (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/feature/NativeAOT-LLVM')) &&
+      (needs.target.result == 'success' || needs.build-id.outputs.target-run != '') &&
+      (needs.host-linux.result == 'success' || needs.build-id.outputs.host-linux-run != '')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: plain and heap verification
+            label: default
+            build-args: ''
+          - name: GC stress and heap verification
+            label: stress
+            build-args: /p:IlcJitGcStress=true
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Install Ninja
+        run: command -v ninja || { sudo apt-get update -q && sudo apt-get install -y -q ninja-build; }
+
+      - uses: ./.github/actions/install-wasm-tools
+        with:
+          target-os: browser
+          install-dir: ${{ runner.temp }}/wasm-tools
+          test-tools: 'true'
+
+      - name: Download the in-tree build
+        uses: actions/download-artifact@v4
+        with:
+          name: intree-browser-wasm
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.build-id.outputs.target-run || github.run_id }}
+          path: ${{ runner.temp }}/intree
+
+      - name: Download the compiler
+        uses: actions/download-artifact@v4
+        with:
+          name: ilc-linux-x64
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.build-id.outputs.host-linux-run || github.run_id }}
+          path: ${{ runner.temp }}/ilc
+
+      - name: Extract the in-tree build and the compiler
+        run: |
+          tar -xf "$RUNNER_TEMP/intree/bin.tar"
+          tar -xf "$RUNNER_TEMP/ilc/ilc.tar"
+
+      - name: Build the GC tests
+        run: >-
+          ./src/tests/build.sh nativeaot $BUILD_CONFIG wasm browser ci tree GC
+          /p:LibrariesConfiguration=$BUILD_CONFIG ${{ matrix.build-args }}
+
+      # NAOT-LLVM: both excluded tests start threads, which the single-threaded browser build does not support.
+      - name: Run the GC tests, plain
+        if: matrix.label == 'default'
+        shell: pwsh
+        run: ./eng/pipelines/runtimelab/run-gc-tests.ps1 -Target browser -Label plain -FailOnError -Exclude '*/FinalizeTimeout/*','*/ReliabilityFramework/*'
+
+      - name: Run the GC tests, with heap verification
+        if: matrix.label == 'default' && !cancelled()
+        shell: pwsh
+        run: ./eng/pipelines/runtimelab/run-gc-tests.ps1 -Target browser -Label heapverify -Environment DOTNET_HeapVerify=1 -FailOnError -Exclude '*/FinalizeTimeout/*','*/ReliabilityFramework/*'
+
+      - name: Run the GC tests, with GC stress and heap verification
+        if: matrix.label == 'stress'
+        shell: pwsh
+        run: ./eng/pipelines/runtimelab/run-gc-tests.ps1 -Target browser -Label stress -Environment DOTNET_HeapVerify=1 -FailOnError -Exclude '*/FinalizeTimeout/*','*/ReliabilityFramework/*'
+
+      - name: Upload the logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: logs-gc-tests-browser-${{ matrix.label }}
           path: |
             artifacts/log/**
             artifacts/naot-llvm-gc-tests/**
