@@ -8,7 +8,60 @@
 #include <assert.h>
 #include <minipal/memorybarrierprocesswide.h>
 
-#if !defined(HOST_WASM) && !defined(__3DS__)
+#if defined(__vita__)
+#include <pthread.h>
+#include <psp2/kernel/cpu.h>
+#include <psp2/kernel/threadmgr.h>
+
+// NAOT-LLVM: the PS Vita can neither interrupt the threads of a process nor change the protection of its
+// memory. Instead, a thread on each user core waits for a request at the highest user priority, so that it
+// preempts any thread of a lower priority on its core. The context switch orders the accesses of the
+// preempted thread, as the interrupt of a process-wide barrier does on other systems. A thread at the same
+// priority is not preempted, so threads that use the runtime must have a lower one (a higher number).
+#define USER_CORE_COUNT 3
+// SCE_KERNEL_HIGHEST_PRIORITY_USER, which VitaSDK does not define.
+#define HIGHEST_USER_PRIORITY 64
+
+static SceUID s_barrierRequests[USER_CORE_COUNT];
+static SceUID s_barrierDone;
+static pthread_mutex_t s_barrierLock = PTHREAD_MUTEX_INITIALIZER;
+
+static int BarrierThread(SceSize argumentSize, void* argument)
+{
+    (void)argumentSize;
+    SceUID request = *(SceUID*)argument;
+    for (;;)
+    {
+        sceKernelWaitSema(request, 1, NULL);
+        __atomic_thread_fence(__ATOMIC_SEQ_CST);
+        sceKernelSignalSema(s_barrierDone, 1);
+    }
+    return 0;
+}
+
+static bool InitializeBarrierThreads(void)
+{
+    s_barrierDone = sceKernelCreateSema("ProcessWideBarrierDone", 0, 0, USER_CORE_COUNT, NULL);
+    if (s_barrierDone < 0)
+    {
+        return false;
+    }
+
+    for (int core = 0; core < USER_CORE_COUNT; core++)
+    {
+        s_barrierRequests[core] = sceKernelCreateSema("ProcessWideBarrierRequest", 0, 0, 1, NULL);
+        SceUID thread = sceKernelCreateThread("ProcessWideBarrier", BarrierThread, HIGHEST_USER_PRIORITY, 0x4000, 0,
+            SCE_KERNEL_CPU_MASK_USER_0 << core, NULL);
+        if (s_barrierRequests[core] < 0 || thread < 0 ||
+            sceKernelStartThread(thread, sizeof(SceUID), &s_barrierRequests[core]) < 0)
+        {
+            return false;
+        }
+    }
+
+    return true;
+}
+#elif !defined(HOST_WASM) && !defined(__3DS__)
 #include <pthread.h>
 #include <stdio.h>
 #include <sys/mman.h>
@@ -84,7 +137,7 @@ static pthread_mutex_t g_flushProcessWriteBuffersMutex;
 
 static size_t s_pageSize = 0;
 #endif // !HOST_APPLE
-#endif // !HOST_WASM && !__3DS__
+#endif // __vita__ / !HOST_WASM && !__3DS__
 
 static bool s_initializedMemoryBarrierSuccessfullyInitialized = false;
 
@@ -99,6 +152,11 @@ bool minipal_initialize_memory_barrier_process_wide(void)
     // browser/wasm is currently single threaded
 #elif defined(__3DS__)
     // Horizon cannot interrupt the other threads, see minipal_memory_barrier_process_wide.
+#elif defined(__vita__)
+    if (!InitializeBarrierThreads())
+    {
+        return false;
+    }
 #elif defined(HOST_APPLE)
     // Apple platforms do not support membarrier, so we use a different mechanism
 #else
@@ -167,6 +225,16 @@ void minipal_memory_barrier_process_wide(void)
     // core (see "PalAttachThread"), where the other threads see the accesses of this one in order once
     // they are ordered here.
     __atomic_thread_fence(__ATOMIC_SEQ_CST);
+#elif defined(__vita__)
+    pthread_mutex_lock(&s_barrierLock);
+    __atomic_thread_fence(__ATOMIC_SEQ_CST);
+    for (int core = 0; core < USER_CORE_COUNT; core++)
+    {
+        sceKernelSignalSema(s_barrierRequests[core], 1);
+    }
+    sceKernelWaitSema(s_barrierDone, USER_CORE_COUNT, NULL);
+    __atomic_thread_fence(__ATOMIC_SEQ_CST);
+    pthread_mutex_unlock(&s_barrierLock);
 #elif defined(HOST_APPLE)
     mach_msg_type_number_t cThreads;
     thread_act_t *pThreads;

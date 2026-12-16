@@ -22,6 +22,9 @@
 
 #if defined(__3DS__)
 #include <3ds/svc.h>
+#elif defined(__vita__)
+#include <psp2/kernel/clib.h>
+#include <psp2/kernel/cpu.h>
 #endif
 #include <minipal/random.h>
 #include <minipal/time.h>
@@ -67,6 +70,8 @@ static void Log(FILE* stream, uint8_t* buffer, int32_t length)
     // The standard streams go nowhere unless the host opened a console or a debugger is attached.
 #if defined(__3DS__)
     svcOutputDebugString((const char*)buffer, length);
+#elif defined(__vita__)
+    sceClibPrintf("%.*s", (int)length, (const char*)buffer);
 #endif
 }
 
@@ -224,7 +229,12 @@ struct LowLevelMonitor
     pthread_cond_t Condition;
 };
 
+#if defined(__vita__)
+// pthread-embedded accepts the clock of a condition, but always takes its deadlines on CLOCK_REALTIME.
+static const clockid_t MonitorClock = CLOCK_REALTIME;
+#else
 static const clockid_t MonitorClock = CLOCK_MONOTONIC;
+#endif
 
 LowLevelMonitor* SystemNative_LowLevelMonitor_Create(void)
 {
@@ -372,8 +382,12 @@ double SystemNative_GetCpuUtilization(ProcessCpuInformation* previousCpuInfo)
 
 int32_t SystemNative_SchedGetCpu(void)
 {
+#if defined(__vita__)
+    return sceKernelGetCpuId();
+#else
     // The runtime only runs managed code on core 0 (see PalAttachThread).
     return 0;
+#endif
 }
 
 void SystemNative_Abort(void)

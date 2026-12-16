@@ -130,10 +130,12 @@ if [[ "$host_arch" == "wasm" ]]; then
 fi
 
 # NAOT-LLVM: the consoles are built with clang against the sysroot of their SDK: devkitPro for Horizon
-# (Nintendo 3DS).
+# (Nintendo 3DS) and VitaSDK for the PS Vita.
 cmake_extra_defines_console=()
 if [[ "$target_os" == "horizon" ]]; then
     cmake_extra_defines_console=("-DCLR_CMAKE_TARGET_OS=horizon" "-DCMAKE_TOOLCHAIN_FILE=$scriptroot/horizon-devkitarm.cmake")
+elif [[ "$target_os" == "vita" ]]; then
+    cmake_extra_defines_console=("-DCLR_CMAKE_TARGET_OS=vita" "-DCMAKE_TOOLCHAIN_FILE=$scriptroot/vita-vitasdk.cmake")
 fi
 
 $cmake_command \

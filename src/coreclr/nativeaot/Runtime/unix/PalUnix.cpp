@@ -124,6 +124,12 @@ static int32_t HorizonGetProcessorId()
 }
 #endif
 
+#ifdef TARGET_VITA
+#include <psp2/kernel/clib.h>
+#include <psp2/kernel/cpu.h>
+#include <psp2/kernel/threadmgr.h>
+#endif
+
 using std::nullptr_t;
 
 #define INVALID_HANDLE_VALUE    ((HANDLE)(intptr_t)-1)
@@ -698,6 +704,13 @@ void PalAttachThread(void* thread)
         PalPrintFatalError("Managed code can only run on threads of core 0.\n");
         RhFailFast();
     }
+#elif defined(TARGET_VITA)
+    // The process-wide memory barrier only preempts the threads of the three user cores.
+    if (sceKernelGetCpuId() >= 3)
+    {
+        PalPrintFatalError("Managed code can only run on threads of the user cores.\n");
+        RhFailFast();
+    }
 #endif
 
     UnmaskActivationSignal();
@@ -978,6 +991,9 @@ void PalPrintFatalError(const char* message)
 #if defined(TARGET_HORIZON)
     // Standard error goes nowhere unless the host opened a console.
     svcOutputDebugString(message, (int32_t)strlen(message));
+#elif defined(TARGET_VITA)
+    // Standard error goes nowhere unless a debugger is attached; the system log has this.
+    sceClibPrintf("%s", message);
 #endif
 }
 
@@ -995,6 +1011,7 @@ char* PalCopyTCharAsChar(const TCHAR* toCopy)
 
 #ifdef TARGET_CONSOLE
 // The consoles cannot change the protection of heap pages: an inaccessible page is a page that is not committed.
+// On the PS Vita, such a page stays accessible (see gcenv.console.cpp).
 _Ret_maybenull_ _Post_writable_byte_size_(size) void* PalVirtualAlloc(size_t size, uint32_t protect)
 {
     if (protect != PAGE_READWRITE)
@@ -1390,6 +1407,15 @@ bool PalGetMaximumStackBounds(_Out_ void** ppStackLowOut, _Out_ void** ppStackHi
         pStackLowOut = (uint8_t*)thread + ALIGN_UP(sizeof(HorizonThread), alignment);
         pStackHighOut = thread->stackTop;
     }
+#elif defined(TARGET_VITA)
+    SceKernelThreadInfo info;
+    info.size = sizeof(info);
+    if (sceKernelGetThreadInfo(0, &info) < 0)
+    {
+        return false;
+    }
+    pStackLowOut = info.stack;
+    pStackHighOut = (uint8_t*)info.stack + info.stackSize;
 #elif defined(__APPLE__)
     // This is a Mac specific method
     pStackHighOut = pthread_get_stackaddr_np(pthread_self());

@@ -8,8 +8,8 @@
 #include <stddef.h>
 
 // The memory window that the GC, the PAL and System.Native share on the consoles, see gcenv.console.cpp.
-// Callers must not use memory that is reserved but not committed: on Horizon it is not mapped. Committed memory
-// is zero.
+// Callers must not use memory that is reserved but not committed. On Horizon it is not mapped, but on the
+// PS Vita it stays accessible, so using it does not fault. Committed memory is zero.
 #ifdef __cplusplus
 extern "C"
 {

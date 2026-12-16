@@ -37,6 +37,8 @@
 #include <kernel/OS.h>
 #elif defined(__3DS__)
 #include <3ds/svc.h>
+#elif defined(__vita__)
+#include <psp2/kernel/threadmgr.h>
 #endif
 
 #ifdef PTHREAD_MAX_NAMELEN_NP
@@ -84,6 +86,8 @@ size_t minipal_get_current_thread_id_no_cache(void)
     uint32_t thread_id;
     svcGetThreadId(&thread_id, CUR_THREAD_HANDLE);
     tid = (size_t)thread_id;
+#elif defined(__vita__)
+    tid = (size_t)sceKernelGetThreadId();
 #else
 #error "Unsupported platform"
 #endif
@@ -99,8 +103,8 @@ int minipal_set_thread_name(pthread_t thread, const char* name)
 #ifdef __wasm
     // WASM does not support pthread_setname_np yet: https://github.com/emscripten-core/emscripten/pull/18751
     return 0;
-#elif defined(__3DS__)
-    // Horizon threads have no names.
+#elif defined(__3DS__) || defined(__vita__)
+    // Horizon threads have no names, and the PS Vita names a thread only when it creates it.
     return 0;
 #else
     const char* threadName = name;

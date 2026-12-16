@@ -226,13 +226,20 @@ if(CLR_CMAKE_TARGET_OS STREQUAL wasi)
     set(CLR_CMAKE_HOST_UNIX 1)
 endif(CLR_CMAKE_TARGET_OS STREQUAL wasi)
 
-# NAOT-LLVM: Horizon (Nintendo 3DS) is cross compiled with a bare-metal toolchain, so the target names the host.
+# NAOT-LLVM: Horizon (Nintendo 3DS) and the PS Vita are cross compiled with bare-metal toolchains, so the target names the host.
 if(CLR_CMAKE_TARGET_OS STREQUAL horizon)
     set(CLR_CMAKE_HOST_OS horizon)
     set(CLR_CMAKE_HOST_UNIX 1)
     set(CLR_CMAKE_HOST_UNIX_ARM 1)
     set(CLR_CMAKE_HOST_HORIZON 1)
 endif(CLR_CMAKE_TARGET_OS STREQUAL horizon)
+
+if(CLR_CMAKE_TARGET_OS STREQUAL vita)
+    set(CLR_CMAKE_HOST_OS vita)
+    set(CLR_CMAKE_HOST_UNIX 1)
+    set(CLR_CMAKE_HOST_UNIX_ARM 1)
+    set(CLR_CMAKE_HOST_VITA 1)
+endif(CLR_CMAKE_TARGET_OS STREQUAL vita)
 
 #--------------------------------------------
 # This repo builds two set of binaries
@@ -458,6 +465,12 @@ if(CLR_CMAKE_TARGET_OS STREQUAL horizon)
     set(CLR_CMAKE_TARGET_HORIZON 1)
     set(CLR_CMAKE_TARGET_CONSOLE 1)
 endif(CLR_CMAKE_TARGET_OS STREQUAL horizon)
+
+if(CLR_CMAKE_TARGET_OS STREQUAL vita)
+    set(CLR_CMAKE_TARGET_UNIX 1)
+    set(CLR_CMAKE_TARGET_VITA 1)
+    set(CLR_CMAKE_TARGET_CONSOLE 1)
+endif(CLR_CMAKE_TARGET_OS STREQUAL vita)
 
 if(CLR_CMAKE_TARGET_UNIX)
     if(CLR_CMAKE_TARGET_ARCH STREQUAL x64)
