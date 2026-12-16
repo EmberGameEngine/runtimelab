@@ -86,7 +86,11 @@ NOINLINE void* Thread::ReversePInvokeAttachOrTrapThread_Wasm(size_t alignment)
     {
         // We expect this scenario only when EE is stopped.
         ASSERT(ThreadStore::IsTrapThreadsRequested());
-        return GetAlignedShadowStackTop(this, GetTransitionFrame(), alignment); // The suspender transition frame.
+        // NAOT-LLVM: the exit helper restores the saved transition frame unconditionally, so it must hold the actual current
+        // one (the thread stays in cooperative mode), not stale shadow stack data. The deferred frame only locates the storage.
+        void* pShadowStack = GetAlignedShadowStackTop(this, GetTransitionFrame(), alignment); // The suspender transition frame.
+        GetReversePInvokeFrame(pShadowStack)->m_savedPInvokeTransitionFrame = m_pTransitionFrame;
+        return pShadowStack;
     }
 
     // The shadow stack at this point may not have been allocated yet, so we need to use a local RPI frame.

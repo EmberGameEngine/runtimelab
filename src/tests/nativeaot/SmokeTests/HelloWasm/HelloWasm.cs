@@ -1632,6 +1632,20 @@ internal unsafe partial class Program
             return;
         }
 
+        // Collections caused only by pinned array allocations must also run the finalizers (no explicit collection,
+        // wait or ordinary allocation in between).
+        CreateFinalizableObject(0);
+        expectedTotalFinalizationCount++;
+        for (int i = 0; i < 100000 && ClassWithFinalizer.TotalFinalizationCount != expectedTotalFinalizationCount; i++)
+        {
+            GC.AllocateUninitializedArray<byte>(64 * 1024, pinned: true);
+        }
+        if (ClassWithFinalizer.TotalFinalizationCount != expectedTotalFinalizationCount)
+        {
+            FailTest("Object was not finalized after collections caused by pinned allocations");
+            return;
+        }
+
         PassTest();
     }
 
