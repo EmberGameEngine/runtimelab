@@ -79,6 +79,11 @@ The .NET Foundation licenses this file to you under the MIT license.
     <DotNetJsApi>true</DotNetJsApi>
   </PropertyGroup>
 
+  <!-- NAOT-LLVM: the JS runtime only exists for the browser. A project with several runtime identifiers may set the property for all of them. -->
+  <PropertyGroup Condition="'$(DotNetJsApi)' == 'true' and '$(_targetOS)' != 'browser'">
+    <DotNetJsApi>false</DotNetJsApi>
+  </PropertyGroup>
+
   <Import Project="$(MSBuildThisFileDirectory)DotNetJsApi.targets" Condition="'$(_targetOS)' == 'browser' and '$(DotNetJsApi)' == 'true'" />
 
   <PropertyGroup>
@@ -231,6 +236,8 @@ The .NET Foundation licenses this file to you under the MIT license.
     <!-- NAOT-LLVM: The JS runtime of DotNetJsApi applications calls the exports synchronously, which JSPI turns into promises. -->
     <Error Condition="'$(WasmEnableJspi)' == 'true' and ('$(_targetOS)' != 'browser' or '$(DotNetJsApi)' == 'true')"
            Text="WasmEnableJspi is only supported for browser applications that are not started through the JS runtime (DotNetJsApi)." />
+    <Error Condition="'$(DotNetJsApi)' == 'true' and '$(NativeLib)' == 'Static'"
+           Text="DotNetJsApi is not supported with NativeLib=Static: the JS runtime needs a linked module, not a static library." />
     <!-- NAOT-LLVM: Workers run JS on a single thread and start applications through the JS runtime. -->
     <Error Condition="'$(WasmCloudflareWorkers)' == 'true' and ('$(_targetOS)' != 'browser' or '$(DotNetJsApi)' != 'true' or '$(WasmEnableThreads)' == 'true')"
            Text="WasmCloudflareWorkers needs a single-threaded browser application started through the JS runtime (DotNetJsApi)." />
@@ -869,7 +876,7 @@ The .NET Foundation licenses this file to you under the MIT license.
     </ItemGroup>
 
     <WriteLinesToFile File="$(NativeIntermediateOutputPath)link.rsp" Lines="@(CustomLinkerArg)" Overwrite="true" Encoding="utf-8" Condition="'$(NativeLib)' != 'Static'" />
-    <Exec Command="$(CppLinker) @$(NativeIntermediateOutputPath)link.rsp $(EmccExtraArgs)" EnvironmentVariables="@(EmscriptenEnvVars)" Condition="'$(NativeLib)' != 'Static'" />
+    <Exec Command="$(CppLinker) @&quot;$(NativeIntermediateOutputPath)link.rsp&quot; $(EmccExtraArgs)" EnvironmentVariables="@(EmscriptenEnvVars)" Condition="'$(NativeLib)' != 'Static'" />
 
     <!-- NAOT-LLVM: Emscripten keeps the names of the functions in the module next to its DWARF going to a file of its own, but a download should not carry them.
          A module that keeps its relocations for "OptimizeWasmModule" loses its names there. -->
@@ -882,7 +889,7 @@ The .NET Foundation licenses this file to you under the MIT license.
     </ItemGroup>
 
     <WriteLinesToFile File="$(NativeIntermediateOutputPath)lib.rsp" Lines="@(CustomLibArg)" Overwrite="true" Encoding="utf-8" Condition="'$(NativeLib)' == 'Static'" />
-    <Exec Command="&quot;$(CppLibCreator)&quot; @$(NativeIntermediateOutputPath)lib.rsp" Condition="'$(NativeLib)' == 'Static'" />
+    <Exec Command="&quot;$(CppLibCreator)&quot; @&quot;$(NativeIntermediateOutputPath)lib.rsp&quot;" Condition="'$(NativeLib)' == 'Static'" />
 
     <RelocateMstat Condition="'$(IlcGenerateMstatFile)' == 'true'"
         MstatFilePath="$(NativeIntermediateOutputPath)%(ManagedBinary.Filename).mstat"
