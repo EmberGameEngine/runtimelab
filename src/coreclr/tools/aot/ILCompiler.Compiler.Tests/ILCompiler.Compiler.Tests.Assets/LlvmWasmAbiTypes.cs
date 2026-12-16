@@ -5,39 +5,6 @@
 
 using System.Runtime.InteropServices;
 
-namespace System.Runtime.CompilerServices
-{
-    // Test.CoreLib's attribute is internal. The type system only matches the name.
-    internal sealed class IntrinsicAttribute : Attribute { }
-}
-
-namespace System
-{
-    // The layout of CoreLib's little-endian Int128.
-    [Runtime.CompilerServices.Intrinsic]
-    public readonly struct Int128
-    {
-        public readonly ulong _lower;
-        public readonly ulong _upper;
-    }
-}
-
-namespace System.Runtime.Intrinsics
-{
-    [CompilerServices.Intrinsic]
-    public readonly struct Vector64<T>
-    {
-        public readonly ulong _00;
-    }
-
-    [CompilerServices.Intrinsic]
-    public readonly struct Vector128<T>
-    {
-        public readonly Vector64<T> _lower;
-        public readonly Vector64<T> _upper;
-    }
-}
-
 namespace ILCompiler.Compiler.Tests.Assets.LlvmWasmAbi
 {
     using System;

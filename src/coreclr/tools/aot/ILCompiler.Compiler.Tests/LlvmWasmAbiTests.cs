@@ -105,9 +105,10 @@ namespace ILCompiler.Compiler.Tests
             ModuleDesc module = GetModule(TargetArchitecture.Wasm32);
             TypeSystemContext context = module.Context;
             TypeDesc single = context.GetWellKnownType(WellKnownType.Single);
-            TypeDesc int128 = module.GetType(U8("System"), U8("Int128"));
-            TypeDesc vector64 = ((MetadataType)module.GetType(U8("System.Runtime.Intrinsics"), U8("Vector64`1"))).MakeInstantiatedType(single);
-            TypeDesc vector128 = ((MetadataType)module.GetType(U8("System.Runtime.Intrinsics"), U8("Vector128`1"))).MakeInstantiatedType(single);
+            ModuleDesc system = context.SystemModule;
+            TypeDesc int128 = system.GetType(U8("System"), U8("Int128"));
+            TypeDesc vector64 = ((MetadataType)system.GetType(U8("System.Runtime.Intrinsics"), U8("Vector64`1"))).MakeInstantiatedType(single);
+            TypeDesc vector128 = ((MetadataType)system.GetType(U8("System.Runtime.Intrinsics"), U8("Vector128`1"))).MakeInstantiatedType(single);
 
             Assert.Equal(16, int128.GetElementSize().AsInt);
             Assert.Null(LlvmMethodAbi.GetPrimitiveTypeForTrivialWasmStruct(int128));
