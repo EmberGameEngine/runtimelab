@@ -192,8 +192,12 @@ namespace Internal.JitInterface
             {
                 if (!local.CompilerGenerated && local.Slot < localNames.Length && localNames[local.Slot] != local.Name)
                 {
+                    // NAOT-LLVM: one record is produced for each slot, however often its name changes.
+                    if (localNames[local.Slot] == null)
+                    {
+                        variableCount++;
+                    }
                     localNames[local.Slot] = local.Name;
-                    variableCount++;
                 }
             }
             count = variableCount;
