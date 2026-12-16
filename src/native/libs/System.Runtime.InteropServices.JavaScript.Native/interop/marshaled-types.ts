@@ -232,7 +232,7 @@ export class PromiseHolder extends ManagedObject {
         }
         dotnetAssert.check(!this.isResolved, "reject could be called only once");
         dotnetAssert.check(!this.isDisposed, "resolve is already disposed.");
-        const isCancelation = reason[promiseHolderSymbol] === this;
+        const isCancelation = reason?.[promiseHolderSymbol] === this;
         if (!isCancelation && !this.setIsResolving()) {
             this.postpone(null, reason);
             return;
