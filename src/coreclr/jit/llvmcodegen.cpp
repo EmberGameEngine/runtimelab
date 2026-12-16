@@ -882,7 +882,7 @@ void Llvm::generateBlock(BasicBlock* block)
             break;
         case BBJ_EHFAULTRET:
             // "fgCreateMonitorTree" forgets to insert RETFILT nodes for some faults. Compensate.
-            if (_builder.GetInsertBlock()->getTerminator() == nullptr)
+            if (getTerminatorOrNull(_builder.GetInsertBlock()) == nullptr)
             {
                 emitUnwindToOuterHandlerFromFault();
             }
@@ -4611,9 +4611,9 @@ void Llvm::setCurrentEmitContextForBlock(BasicBlock* block)
 void Llvm::setCurrentEmitContextBlocks(LlvmBlockRange* llvmBlocks)
 {
     llvm::BasicBlock* insertLlvmBlock = llvmBlocks->LastBlock;
-    if (insertLlvmBlock->getTerminator() != nullptr)
+    if (Instruction* terminator = getTerminatorOrNull(insertLlvmBlock))
     {
-        _builder.SetInsertPoint(insertLlvmBlock->getTerminator());
+        _builder.SetInsertPoint(terminator);
     }
     else
     {
