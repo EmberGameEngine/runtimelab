@@ -49,7 +49,6 @@ namespace Microsoft.Interop.JavaScript
                         requiresImplementation: true) is null);
 
             IncrementalValueProvider<StubEnvironment> stubEnvironment = context.CreateStubEnvironmentProvider();
-            var allAttributedMethods = methodsToGenerate.Collect();
 
             IncrementalValuesProvider<(MemberDeclarationSyntax, StatementSyntax, AttributeListSyntax)> generateSingleStub = methodsToGenerate
                 .Combine(stubEnvironment)
@@ -111,10 +110,10 @@ namespace Microsoft.Interop.JavaScript
                     context.AddSource("JSExports.g.cs", source.ToString());
                 });
 
-            // Generate info for the special entry point thunk, but only do so if our auxiliary JSExport is present.
+            // Generate info for the special entry point thunk, but only do so if the thunk class is part of the compilation.
+            // NAOT-LLVM: an unrelated JSExport must not turn the entry point handling on.
             IncrementalValueProvider<AsyncEntryPointInfo> asyncEntryPointInfo = context.CompilationProvider
-                .Combine(allAttributedMethods)
-                .Select(static (data, ct) => data.Right.IsEmpty ? null : GetAsyncEntryPointInfo(data.Left, ct));
+                .Select(static (compilation, ct) => HasAsyncEntryPointThunk(compilation) ? GetAsyncEntryPointInfo(compilation, ct) : null);
 
             context.RegisterDiagnostics(asyncEntryPointInfo
                 .SelectMany(static (data, ct) => data?.Error is not null ? [data.Error] : Array.Empty<DiagnosticInfo>()));
@@ -162,9 +161,13 @@ namespace Microsoft.Interop.JavaScript
             return FixupSymbolName(sig.QualifiedMethodName + "_" + sig.TypesHash);
         }
 
-        private static readonly char[] s_charsToReplace = ['.', '-', '+'];
-
-        private static string FixupSymbolName(string name)
+        // NAOT-LLVM: the export names must be reversible, so that two different names never share a symbol
+        // ("A.B" and "A_B" used to), and the same on the managed and the JS side.
+        // Keep in sync with "fixupSymbolName" in "nativeaot.ts". The UTF-8 bytes of the name are encoded:
+        //   [0-9A-Za-z]  as is
+        //   '_'          as "__"
+        //   any other    as "_XX_", with XX the two upper case hexadecimal digits of the byte
+        internal static string FixupSymbolName(string name)
         {
             UTF8Encoding utf8 = new();
             byte[] bytes = utf8.GetBytes(name);
@@ -174,23 +177,21 @@ namespace Microsoft.Interop.JavaScript
             {
                 if ((b >= (byte)'0' && b <= (byte)'9') ||
                     (b >= (byte)'a' && b <= (byte)'z') ||
-                    (b >= (byte)'A' && b <= (byte)'Z') ||
-                    (b == (byte)'_'))
+                    (b >= (byte)'A' && b <= (byte)'Z'))
                 {
                     sb.Append((char)b);
                 }
-                else if (s_charsToReplace.Contains((char)b))
+                else if (b == (byte)'_')
                 {
-                    sb.Append('_');
+                    sb.Append("__");
                 }
                 else
                 {
-                    sb.Append($"_{b:X}_");
+                    sb.Append($"_{b:X2}_");
                 }
             }
 
-            var fixedName = sb.ToString();
-            return fixedName;
+            return sb.ToString();
         }
 
         private static JSExportData? ProcessJSExportAttribute(AttributeData attrData)

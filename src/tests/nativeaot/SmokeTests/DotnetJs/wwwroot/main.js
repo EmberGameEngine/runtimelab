@@ -120,5 +120,20 @@ if (csharpFuncResult !== 42) {
     result = 25;
 }
 
+// The exports are found by the names of the WASM exports, which are computed on both sides.
+const names = exports.DotnetJs.App.Names["Ünïcode"];
+if (names["Ĥéllo"]() !== "accent" ||
+    names["Привет"]() !== "cyrillic" ||
+    names["你好"]() !== "cjk") {
+    console.log("Unexpected result from the exports with non-ASCII names");
+    result = 28;
+}
+
+const collideValues = [exports.DotnetJs.App.Collide.B_C.Value(), exports.DotnetJs.App.Collide.B.C.Value()];
+if (collideValues[0] !== 1 || collideValues[1] !== 2) {
+    console.log(`Unexpected results from the exports with colliding names: ${JSON.stringify(collideValues)}`);
+    result = 29;
+}
+
 console.log(`Exit code ${result}`);
 exit(result);
