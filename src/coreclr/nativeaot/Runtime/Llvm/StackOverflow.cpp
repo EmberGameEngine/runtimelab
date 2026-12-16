@@ -90,7 +90,7 @@ void Thread::DestroyShadowStack()
 }
 #endif // !HOST_WASM
 
-extern "C" NOINLINE void RhpFailFastForStackOverflow()
+extern "C" NOINLINE void F_CALL_CONV RhpFailFastForStackOverflow()
 {
     PalPrintFatalError("\nProcess is terminating due to StackOverflowException.\n");
     RhFailFast();

@@ -30,11 +30,11 @@ extern "C" void* RhpGcAlloc(MethodTable* pEEType, uint32_t uFlags, uintptr_t num
 
 // Note that the emulated exception handling model requires us to call all managed methods that may/will throw
 // only in the tail-like position so that control can immediately return to the caller in case of an exception.
-extern "C" void RhExceptionHandling_FailedAllocation(void* pShadowStack, MethodTable* pEEType, bool isOverflow);
+extern "C" void F_CALL_CONV RhExceptionHandling_FailedAllocation(void* pShadowStack, MethodTable* pEEType, bool isOverflow);
 
 // Automatic finalization.
-extern "C" void RhpPInvoke(PInvokeTransitionFrame* pFrame);
-extern "C" void RhpPInvokeReturn(PInvokeTransitionFrame* pFrame);
+extern "C" void F_CALL_CONV RhpPInvoke(PInvokeTransitionFrame* pFrame);
+extern "C" void F_CALL_CONV RhpPInvokeReturn(PInvokeTransitionFrame* pFrame);
 extern bool g_FinalizationRequestPending;
 void FinalizeFinalizableObjects();
 

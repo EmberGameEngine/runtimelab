@@ -22,6 +22,9 @@ endif()
 if(CLR_CMAKE_TARGET_UNIX)
   list(APPEND LLVM_RUNTIME_SOURCES ${NATIVEAOT_RUNTIME_DIR}/unix/cgroupcpu.cpp)
 endif()
+if(CLR_CMAKE_TARGET_WIN32 AND CLR_CMAKE_TARGET_ARCH_I386)
+  list(APPEND LLVM_RUNTIME_SOURCES AtomicLibcalls.cpp MsvcX86Math.cpp)
+endif()
 list(APPEND LLVM_RUNTIME_SOURCES
   HardwareExceptions.cpp
   $<TARGET_OBJECTS:Runtime.Llvm.Thunks>
