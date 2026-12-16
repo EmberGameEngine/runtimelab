@@ -1676,7 +1676,7 @@ void Llvm::buildDivMod(GenTree* node)
         // and divisor are identical. idiv and div define both quotient and remainder.
         Type* pair = llvm::StructType::get(m_context->Context, {llvmType, llvmType});
         Value* result = emitFaultingInstruction(node, pair, {dividendValue, divisorValue}, instruction,
-            "=&{ax},=&{dx},0,r,!i,~{flags},~{memory}", isSigned ? CORINFO_HELP_OVERFLOW : CORINFO_HELP_THROWDIVZERO,
+            "=&{ax},=&{dx},0,r,!i,~{flags}", isSigned ? CORINFO_HELP_OVERFLOW : CORINFO_HELP_THROWDIVZERO,
             isSigned ? divisorValue : nullptr);
         mapGenTreeToValue(node, _builder.CreateExtractValue(result, node->OperIs(GT_MOD, GT_UMOD) ? 1 : 0));
         return;
