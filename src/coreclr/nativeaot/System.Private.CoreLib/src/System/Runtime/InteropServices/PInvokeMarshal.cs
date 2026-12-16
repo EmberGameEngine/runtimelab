@@ -73,7 +73,7 @@ namespace System.Runtime.InteropServices
 #if TARGET_WASM
                 // NAOT-LLVM: the thunk pool is small and fixed. Serialize first creation per process so that a racing loser never
                 // allocates a thunk whose finalizer then re-registers itself for as long as the winner's delegate lives.
-                if (GetPInvokeDelegates().TryGetValue(del, out PInvokeDelegateThunk existing))
+                if (GetPInvokeDelegates().TryGetValue(del, out PInvokeDelegateThunk? existing))
                 {
                     return existing.Thunk;
                 }
