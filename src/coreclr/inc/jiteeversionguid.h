@@ -37,6 +37,7 @@
 
 #include <minipal/guid.h>
 
+// NAOT-LLVM: A GUID of its own, since the fork adds JIT helpers to CorInfoHelpFunc (corinfo.h). Regenerate it instead of taking upstream's on upstream merges.
 constexpr GUID JITEEVersionIdentifier = { /* 4f49c1b6-c237-4690-8c9c-c34380f33baf */
     0x4f49c1b6,
     0xc237,
