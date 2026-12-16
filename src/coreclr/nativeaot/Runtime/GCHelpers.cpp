@@ -44,6 +44,37 @@ GPTR_IMPL(Thread, g_pFinalizerThread);
 // NAOT-LLVM: only single-threaded WebAssembly runs finalizers inline after a collection.
 #if defined(TARGET_LLVM) && !defined(FEATURE_LLVM_MANAGED_THREADS)
 void FinalizeFinalizableObjects();
+extern bool g_FinalizationRequestPending;
+
+// NAOT-LLVM: runs the finalizers a collection made pending, like the fast allocation helpers do. The result is kept
+// reported to the GC across the finalizers. Called in cooperative mode; returns in preemptive mode.
+static void EnablePreemptiveModeAndFinalize(Thread* pThread, Object** pResult)
+{
+    if (!g_FinalizationRequestPending)
+    {
+        pThread->EnablePreemptiveMode();
+        return;
+    }
+
+    GCFrameRegistration gc;
+    gc.m_pThread = pThread;
+    gc.m_pObjRefs = (void**)pResult;
+    gc.m_numObjRefs = 1;
+    gc.m_MaybeInterior = 0;
+    pThread->PushGCFrameRegistration(&gc);
+
+    pThread->EnablePreemptiveMode();
+    FinalizeFinalizableObjects();
+    pThread->DisablePreemptiveMode();
+
+    pThread->PopGCFrameRegistration(&gc);
+    pThread->EnablePreemptiveMode();
+}
+#else
+static void EnablePreemptiveModeAndFinalize(Thread* pThread, Object**)
+{
+    pThread->EnablePreemptiveMode();
+}
 #endif
 
 bool RhInitializeFinalization();
@@ -713,7 +744,7 @@ EXTERN_C void QCALLTYPE RhAllocateNewArray(MethodTable* pArrayEEType, uint32_t n
 
     *pResult = (Array*)GcAllocInternal(pArrayEEType, flags, numElements, pThread);
 
-    pThread->EnablePreemptiveMode();
+    EnablePreemptiveModeAndFinalize(pThread, (Object**)pResult);
 }
 
 EXTERN_C void QCALLTYPE RhAllocateNewObject(MethodTable* pEEType, uint32_t flags, Object** pResult)
@@ -727,7 +758,7 @@ EXTERN_C void QCALLTYPE RhAllocateNewObject(MethodTable* pEEType, uint32_t flags
 
     *pResult = GcAllocInternal(pEEType, flags, 0, pThread);
 
-    pThread->EnablePreemptiveMode();
+    EnablePreemptiveModeAndFinalize(pThread, pResult);
 }
 
 FCIMPL0(int64_t, RhGetTotalPauseDuration)

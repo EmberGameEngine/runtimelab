@@ -27,7 +27,9 @@ namespace Internal.Runtime
 
         private static void ClrVirtualFree(void* pBase, nuint size)
         {
-            // This will only be called before an OOM. We have no way to do a partial unmap, so do not try.
+            // NAOT-LLVM: this is only called with the whole block returned by ClrVirtualReserve, before an OOM. There is
+            // no partial unmap, but the full block can be given back to the allocator.
+            Interop.Sys.AlignedFree(pBase);
         }
     }
 }
