@@ -105,7 +105,7 @@ internal static class ReflectionTest
         TestTypeAssembly.Run(); // NAOT-LLVM: Type.Assembly per defining scope.
         TestCompositeTypeHashCodes.Run(); // NAOT-LLVM: hash codes of composite types computed at runtime.
 
-        return 0;
+        return 100;
     }
 
     class TestReflectionInvoke
