@@ -742,6 +742,8 @@ The .NET Foundation licenses this file to you under the MIT license.
 
     <PropertyGroup>
       <_LinkExportsFile Condition="'$(_LinkExportsFile)' == ''">$(ExportsFile)</_LinkExportsFile>
+      <!-- The steps that process the output after the link must not run again on the output of an earlier link that was skipped now. -->
+      <_LinkNativeLlvmRan>false</_LinkNativeLlvmRan>
     </PropertyGroup>
 
     <PropertyGroup>
@@ -931,6 +933,11 @@ The .NET Foundation licenses this file to you under the MIT license.
       Inputs="@(_LinkNativeLlvmInput)"
       Outputs="@(_LinkNativeLlvmOutput)"
       DependsOnTargets="_PrepareLinkNativeLlvm">
+
+    <!-- A task, as MSBuild evaluates the property groups of a target that it skips as well. -->
+    <CreateProperty Value="true">
+      <Output TaskParameter="ValueSetByTask" PropertyName="_LinkNativeLlvmRan" />
+    </CreateProperty>
 
     <Exec Command="$(CppLinker) @&quot;$(NativeIntermediateOutputPath)link.rsp&quot; $(EmccExtraArgs)" EnvironmentVariables="@(EmscriptenEnvVars)" Condition="'$(NativeLib)' != 'Static'" />
 
