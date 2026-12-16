@@ -131,6 +131,18 @@ void* PalGetModuleHandleFromPointer(void* pointer, bool pinModule = false);
 #define MANAGED_RUNTIME_EXPORT_NAME(_name) _name
 #endif
 
+#ifdef __wasm__
+// NAOT-LLVM: These declarations must match the definitions, although only the addresses are taken: with LTO,
+// "wasm-ld" replaces a function whose signatures differ with a trap. The first argument of a managed method is the
+// shadow stack.
+extern "C" void* GetRuntimeException(void* pShadowStack, int32_t id);
+extern "C" void RuntimeFailFast(void* pShadowStack, int32_t reason, void* exception, void* pExAddress, void* pExContext);
+extern "C" void AppendExceptionStackFrame(void* pShadowStack, void* exception, void* ip, int32_t flags);
+extern "C" void* ResolveDispatch(void* pShadowStack, void* pObject, void* pCell);
+extern "C" void* GetSystemArrayEEType(void* pShadowStack);
+extern "C" void OnFirstChanceException(void* pShadowStack, void* exception);
+extern "C" void OnUnhandledException(void* pShadowStack, void* exception);
+#else
 MANAGED_RUNTIME_EXPORT(GetRuntimeException)
 MANAGED_RUNTIME_EXPORT(RuntimeFailFast)
 MANAGED_RUNTIME_EXPORT(AppendExceptionStackFrame)
@@ -138,6 +150,7 @@ MANAGED_RUNTIME_EXPORT(ResolveDispatch)
 MANAGED_RUNTIME_EXPORT(GetSystemArrayEEType)
 MANAGED_RUNTIME_EXPORT(OnFirstChanceException)
 MANAGED_RUNTIME_EXPORT(OnUnhandledException)
+#endif
 #ifdef FEATURE_OBJCMARSHAL
 MANAGED_RUNTIME_EXPORT(ObjectiveCMarshalTryGetTaggedMemory)
 MANAGED_RUNTIME_EXPORT(ObjectiveCMarshalGetIsTrackedReferenceCallback)
@@ -154,14 +167,15 @@ extern "C" size_t ThreadEntryPoint(void* pContext);
 #endif
 
 static const pfn c_classlibFunctions[] = {
-    &MANAGED_RUNTIME_EXPORT_NAME(GetRuntimeException),
-    &MANAGED_RUNTIME_EXPORT_NAME(RuntimeFailFast),
+    // NAOT-LLVM: The casts are for the WASM declarations above.
+    (pfn)&MANAGED_RUNTIME_EXPORT_NAME(GetRuntimeException),
+    (pfn)&MANAGED_RUNTIME_EXPORT_NAME(RuntimeFailFast),
     (pfn)&ThreadEntryPoint,
-    &MANAGED_RUNTIME_EXPORT_NAME(AppendExceptionStackFrame),
-    &MANAGED_RUNTIME_EXPORT_NAME(ResolveDispatch),
-    &MANAGED_RUNTIME_EXPORT_NAME(GetSystemArrayEEType),
-    &MANAGED_RUNTIME_EXPORT_NAME(OnFirstChanceException),
-    &MANAGED_RUNTIME_EXPORT_NAME(OnUnhandledException),
+    (pfn)&MANAGED_RUNTIME_EXPORT_NAME(AppendExceptionStackFrame),
+    (pfn)&MANAGED_RUNTIME_EXPORT_NAME(ResolveDispatch),
+    (pfn)&MANAGED_RUNTIME_EXPORT_NAME(GetSystemArrayEEType),
+    (pfn)&MANAGED_RUNTIME_EXPORT_NAME(OnFirstChanceException),
+    (pfn)&MANAGED_RUNTIME_EXPORT_NAME(OnUnhandledException),
 #ifdef FEATURE_OBJCMARSHAL
     &MANAGED_RUNTIME_EXPORT_NAME(ObjectiveCMarshalTryGetTaggedMemory),
     &MANAGED_RUNTIME_EXPORT_NAME(ObjectiveCMarshalGetIsTrackedReferenceCallback),
