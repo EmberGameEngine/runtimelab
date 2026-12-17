@@ -125,7 +125,7 @@ A small application runs in a 5 MB block. In the default configuration it is abo
 
 ## Threads
 
-The PSP has one core, which sees its own memory accesses in order. Another thread can only observe them after a context switch, so the process-wide memory barrier only orders the accesses of the current thread (`sync`). The scheduler does not share time between threads of the same priority: a thread runs until it blocks or a thread of higher priority wakes. The runtime and the GC therefore sleep for 1 ms (`sceKernelDelayThread`) when they yield while they wait for another thread, so that threads of a lower priority run too. pthread-embedded takes the deadlines of condition variables on `CLOCK_REALTIME` whatever clock the condition has, so the toolchain file defines `EMBEDDED_COND_CLOCK` as `CLOCK_REALTIME` for the runtime and System.Native.
+The PSP has one core, which sees its own memory accesses in order. Another thread can only observe them after a context switch, so the process-wide memory barrier only orders the accesses of the current thread (`sync`). The scheduler does not share time between threads of the same priority: a thread runs until it blocks or a thread of higher priority wakes. The runtime and the GC therefore sleep for 1 ms (`sceKernelDelayThread`) when they yield while they wait for another thread, so that threads of a lower priority run too. pthread-embedded takes the deadlines of condition variables on `CLOCK_REALTIME` whatever clock the condition has, so the toolchain file answers `HAVE_PTHREAD_CONDATTR_SETCLOCK` with 0, and the runtime and System.Native wait on `CLOCK_REALTIME` as they do where the function is missing.
 
 ## Limitations
 

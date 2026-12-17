@@ -1,0 +1,44 @@
+# The NativeAOT-LLVM embedded platforms
+
+The embedded platform family is the systems that the NativeAOT-LLVM runtime supports without an operating system that the Unix code of the runtime can run on: no virtual memory, no signals, no dynamic linker and no procfs, on newlib or a similar C library. A single static image runs on one to a few cores. Today the family is the Nintendo 3DS, the PS Vita, the PSP and the Wii. A bare-metal or RTOS board has the same profile and would join it.
+
+Each platform has a document that says how to build its SDK:
+
+- [Horizon (Nintendo 3DS)](nativeaot-llvm-horizon.md)
+- [PS Vita](nativeaot-llvm-vita.md)
+- [PSP](nativeaot-llvm-psp.md)
+- [Wii and GameCube](nativeaot-llvm-wii.md)
+
+This document is about what they share.
+
+## Layout
+
+The family is `TARGET_EMBEDDED` and a folder `embedded` in each component, in the way of `wasm`. What is specific to one platform is in a subfolder named after its OS (`horizon`, `psp`, `vita`, `wii`), which the build picks with `CLR_CMAKE_TARGET_OS`.
+
+| Folder | What it holds |
+| --- | --- |
+| `src/coreclr/gc/embedded` | The GC OS interface (`gcenv.embedded.cpp`), the memory window (`embeddedwindow.cpp`) and the platform interface that each OS implements (`embeddedplatform.h`). `embeddedarch.h` gives the runtime the ARM model on a CPU that is not ARM. |
+| `src/coreclr/nativeaot/Runtime/embedded` | The part of the PAL that replaces the mmap-based parts of `PalUnix.cpp` (`PalEmbedded.cpp`), and its hooks (`PalEmbedded.h`). |
+| `src/native/minipal/embedded` | The parts of minipal that differ: the process-wide memory barrier, thread identifiers and atomics. |
+| `src/native/libs/System.Native/embedded` | The part of System.Native that the managed libraries use. Everything else is missing, so that an unsupported API fails to link. |
+| `eng/native/embedded` | The CMake toolchain file of each platform. |
+| `eng/embedded` | The SDK script (`build-embedded-sdk.sh`), the `env.sh` of each platform, the host tests (`run-host-tests.sh`) and what a platform needs to build its SDK. |
+| `src/tests/nativeaot/Embedded` | The host tests of the OS layer and the smoke tests that run on a device or an emulator. |
+
+`eng/native/configureembedded.cmake` defines `CLR_CMAKE_TARGET_EMBEDDED` for an OS that has a toolchain file in `eng/native/embedded`, and `TARGET_EMBEDDED` and `TARGET_<OS>` for the compiler.
+
+## What selects the code
+
+- A property that the configuration of the build can detect is a `HAVE_*` switch of the component, as in the Unix code. The runtime has `HAVE_SYS_MMAN_H`, `HAVE_DLFCN_H`, `HAVE_DLADDR` and `HAVE_PTHREAD_CONDATTR_SETCLOCK` in `nativeaot/Runtime/unix/config.h.in`, and minipal has `HAVE_RESOURCE_H`.
+- What the family lacks as a whole, such as signals, a GC window that is memory taken at startup, or the thread-local destructors, is `TARGET_EMBEDDED`. What one OS does is `TARGET_<OS>`, in its subfolder.
+- A policy that nothing can detect is a `FEATURE_*` define. The only one is `FEATURE_SMALL_GC_SEGMENTS`, which a toolchain file asks for with `NAOT_EMBEDDED_SMALL_GC_SEGMENTS`. The family does not set `FEATURE_PERFTRACING` and `FEATURE_EVENT_TRACE`.
+
+The compiler cannot run programs for the platform, and the SDKs declare functions that they do not implement. `eng/native/tryrun.embedded.cmake`, which `gen-buildsys.sh` passes to CMake, answers the checks for the whole family: no mmap, no dynamic linker, no resource limits, no process-wide barrier and no procfs. The toolchain file answers what differs per platform: `HAVE_PTHREAD_CONDATTR_SETCLOCK` is 1 where the pthreads wait on the clock that the condition was given (Horizon and the Wii), and 0 where they always wait on `CLOCK_REALTIME` (pthread-embedded, which the Vita and the PSP use). Where it is 0, the runtime and System.Native measure the deadlines of their conditions on `CLOCK_REALTIME`.
+
+## Adding a platform
+
+1. Add `eng/native/embedded/<os>.toolchain.cmake` with the compiler, the sysroot and the flags, and the answer for `HAVE_PTHREAD_CONDATTR_SETCLOCK`. Set `NAOT_EMBEDDED_SMALL_GC_SEGMENTS` if the memory of the GC is a few MB.
+2. Implement every function of `embeddedplatform.h` in `src/coreclr/gc/embedded/<os>`, the hooks of `PalEmbedded.h` in `src/coreclr/nativeaot/Runtime/embedded/<os>`, and the thread identifier of `minipalembedded.h` in `src/native/minipal/embedded/<os>`. A platform that runs managed code on several cores adds its own `barrier.c` there.
+3. Add `eng/embedded/<os>/env.sh`, which checks the SDK and sets `EMBEDDED_ARCH`, `MANAGED_ARCH` and `MANAGED_RID`. With an `EMBEDDED_CI_IMAGE` in it, the build-only CI job (`.github/workflows/nativeaot-llvm-embedded.yml`) builds the runtime in that container.
+
+`eng/embedded/run-host-tests.sh` builds and runs the tests of the OS layer on the build machine.
