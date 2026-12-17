@@ -131,9 +131,11 @@ namespace Internal.JitInterface
                 {
                     pSig->callConv = CorInfoCallConv.CORINFO_CALLCONV_UNMANAGED;
                     // NAOT-LLVM: on native targets, the calling convention comes from the method's attributes, not
-                    // the managed MethodDef signature. Reserve zero for non-function symbols. WASM has one convention.
-                    if (!method.Context.Target.IsWasm)
-                        return 1 + (int)GetUnmanagedCallConv(method, out _);
+                    // the managed MethodDef signature. Reserve zero for non-function symbols. WASM has one native
+                    // convention, which still classifies structs differently from the managed one (e.g. Int128).
+                    return 1 + (int)(method.Context.Target.IsWasm
+                        ? CorInfoCallConvExtension.C
+                        : GetUnmanagedCallConv(method, out _));
                 }
                 return 1;
             }
@@ -181,10 +183,12 @@ namespace Internal.JitInterface
         {
             var _this = GetThis(thisHandle);
             TypeDesc type = _this.HandleToObject(structHnd);
-            if (use == CorInfoLlvmStructUse.CORINFO_LLVM_MANAGED || type.Context.Target.IsWasm)
+            CorInfoType GetScalarType() => LlvmMethodAbi.GetPrimitiveTypeForTrivialWasmStruct(type) is TypeDesc scalar
+                ? _this.asCorInfoType(scalar) : CorInfoType.CORINFO_TYPE_UNDEF;
+
+            if (use == CorInfoLlvmStructUse.CORINFO_LLVM_MANAGED)
             {
-                return LlvmMethodAbi.GetPrimitiveTypeForTrivialWasmStruct(type) is TypeDesc scalar
-                    ? _this.asCorInfoType(scalar) : CorInfoType.CORINFO_TYPE_UNDEF;
+                return GetScalarType();
             }
 
             static CorInfoType ToCorInfoType(LlvmValueType value) => value switch
@@ -197,12 +201,29 @@ namespace Internal.JitInterface
                 LlvmValueType.Float => CorInfoType.CORINFO_TYPE_FLOAT,
                 LlvmValueType.Double => CorInfoType.CORINFO_TYPE_DOUBLE,
                 LlvmValueType.Ptr => CorInfoType.CORINFO_TYPE_PTR,
+                LlvmValueType.I128 => (CorInfoType)CorInfoLlvmStructField.CORINFO_LLVM_FIELD_I128,
                 _ => CorInfoType.CORINFO_TYPE_VALUECLASS
             };
 
             bool isReturn = use is CorInfoLlvmStructUse.CORINFO_LLVM_NATIVE_RETURN or CorInfoLlvmStructUse.CORINFO_LLVM_VECTORCALL_RETURN;
             bool vectorCall = use is CorInfoLlvmStructUse.CORINFO_LLVM_VECTORCALL_ARG or CorInfoLlvmStructUse.CORINFO_LLVM_VECTORCALL_RETURN;
             LlvmValueType nativeType = ((CompilerTypeSystemContext)type.Context).LlvmStructClassifier.ClassifyNativeStruct(type, isReturn, vectorCall);
+            if (nativeType == LlvmValueType.I128)
+            {
+                // NAOT-LLVM: an aggregate whose only field is an LLVM i128.
+                if (fields != null)
+                {
+                    fields[0] = ToCorInfoType(nativeType);
+                }
+                return CorInfoType.CORINFO_TYPE_VALUECLASS;
+            }
+
+            // The WASM C ABI passes the other structs like the managed one.
+            if (type.Context.Target.IsWasm)
+            {
+                return GetScalarType();
+            }
+
             if (fields != null)
             {
                 ReadOnlySpan<LlvmValueType> elements = LlvmAbi.GetStructFields(nativeType);

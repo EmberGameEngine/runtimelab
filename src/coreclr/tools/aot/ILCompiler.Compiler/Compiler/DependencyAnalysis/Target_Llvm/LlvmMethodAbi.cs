@@ -102,7 +102,8 @@ namespace ILCompiler.DependencyAnalysis.Wasm
 
             WasmValueType wasmReturnType = GetWasmReturnType(signature.ReturnType, out bool isReturnByRef);
 
-            int maxWasmSigLength = signature.Length + 5;
+            // An Int128 can take two parameters.
+            int maxWasmSigLength = signature.Length * 2 + 5;
             Span<WasmValueType> wasmParamTypes =
                 maxWasmSigLength > 100 ? new WasmValueType[maxWasmSigLength] : stackalloc WasmValueType[maxWasmSigLength];
 
@@ -133,8 +134,19 @@ namespace ILCompiler.DependencyAnalysis.Wasm
                 wasmParamTypes[index++] = wasmPointerType; // Continuation.
             }
 
+            bool isNative = (options & LlvmFunctionAbiOptions.IsNative) != 0;
             for (int i = signature.IsExplicitThis ? 1 : 0; i < signature.Length; i++)
             {
+                // NAOT-LLVM: the native ABI can pass Int128 as an LLVM i128, which is split into two i64.
+                if (isNative && IsStruct(signature[i]) &&
+                    ((CompilerTypeSystemContext)signature.Context).LlvmStructClassifier.ClassifyNativeStruct(
+                        signature[i], isReturn: false, vectorCall: false) == Llvm.LlvmValueType.I128)
+                {
+                    wasmParamTypes[index++] = WasmValueType.I64;
+                    wasmParamTypes[index++] = WasmValueType.I64;
+                    continue;
+                }
+
                 wasmParamTypes[index++] = GetWasmArgTypeForArg(signature[i]);
             }
 

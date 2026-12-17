@@ -103,6 +103,10 @@
     <Compile Include="..\..\Common\TypeSystem\Interop\IL\MarshalHelpers.Aot.cs">
       <Link>Interop\IL\MarshalHelpers.Aot.cs</Link>
     </Compile>
+    <!-- NAOT-LLVM -->
+    <Compile Include="..\..\Common\TypeSystem\Interop\IL\MarshalHelpers.Llvm.cs">
+      <Link>Interop\IL\MarshalHelpers.Llvm.cs</Link>
+    </Compile>
     <Compile Include="..\..\Common\TypeSystem\Interop\IL\MarshalUtils.cs">
       <Link>Interop\IL\MarshalUtils.cs</Link>
     </Compile>
