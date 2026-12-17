@@ -12,6 +12,8 @@ using System.Text;
 
 namespace Build.Tasks
 {
+    // TODO-LLVM: patches the function indices that stack trace data holds after wasm-opt; remove once stack trace data does not
+    // identify methods by their function index. See issue #399.
     // NAOT-LLVM: runs wasm-opt over a linked browser module that keeps its stack trace data. That data identifies
     // methods by their function index ("R_WASM_FUNCTION_INDEX_I32" relocations in the data), which wasm-opt changes.
     // The module is linked with "--emit-relocs", so that the locations of those indices are known. wasm-opt gets a

@@ -35,6 +35,7 @@ class Program
     static int Main(string[] args)
     {
         Console.WriteLine("hello from managed main");
+        // TODO-LLVM: exits with 0 instead of the upstream 100 because WASI hosts only report success or failure; remove once the launcher maps the exit code (wasi:cli exit-with-code). See issue #40.
         return s_exitCode - 100;
     }
 }

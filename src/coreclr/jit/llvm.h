@@ -334,7 +334,7 @@ private:
     static const unsigned ORIGINAL_SHADOW_STACK_ARG_INDEX = 1;
     static const unsigned MIN_HEAP_OBJ_SIZE = TARGET_POINTER_SIZE * 2;
 
-    void* const m_pEECorInfo; // TODO-LLVM: workaround for not changing the JIT/EE interface.
+    void* const m_pEECorInfo; // TODO-LLVM: workaround for not changing the JIT/EE interface. Remove once these are JIT-EE methods. See issue #397.
     SingleThreadedCompilationContext* const m_context;
     Compiler* const _compiler;
     Compiler::Info* const m_info;

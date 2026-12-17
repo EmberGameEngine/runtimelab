@@ -1,4 +1,6 @@
 <Project>
+  <!-- TODO-LLVM: copies the browser test setup of "tests.browser.targets" for NativeAOT; remove once the shared WASM test targets support
+       NativeAOT applications. See issue #412. -->
   <!-- NAOT-LLVM: browser tests run on the JS host through XHarness, which also is the web server for the tests.
        This is the command of "tests.browser.targets", for the run script of "WasmRunnerTemplate". -->
   <PropertyGroup Condition="'$(TestNativeAot)' == 'true' and '$(TargetsBrowser)' == 'true' and '$(RunScriptCommand)' == ''">
@@ -86,6 +88,7 @@
     <_TestInBrowser Condition="'$(Scenario)' == 'WasmTestOnChrome' or '$(Scenario)' == 'WasmTestOnFirefox'">true</_TestInBrowser>
   </PropertyGroup>
 
+  <!-- TODO-LLVM: remove once the shared WASM test targets pick the engine for NativeAOT applications. See issue #412. -->
   <!-- NAOT-LLVM: NodeJS is the engine that comes with our toolchain. The application is in "wwwroot". -->
   <ItemGroup Condition="'$(TestNativeAot)' == 'true' and '$(TargetsBrowser)' == 'true' and '$(_TestInBrowser)' != 'true'">
     <SetScriptCommands Condition="'$(OS)' == 'Windows_NT'" Include="set &quot;JS_ENGINE=--engine^=$([MSBuild]::ValueOrDefault('$(JSEngine)', 'NodeJS'))&quot;" />
@@ -109,6 +112,7 @@
     <Content Include="$(MonoProjectRoot)browser\test-index.html" Link="wwwroot\index.html" CopyToOutputDirectory="PreserveNewest" Condition="'$(IsFunctionalTest)' != 'true'" />
   </ItemGroup>
 
+  <!-- TODO-LLVM: remove once the SDK's KnownILCompilerPack lists the WASM runtime identifiers. See issue #409. -->
   <!-- NAOT-LLVM: the SDK does not know that ILC can target WASM. -->
   <ItemGroup Condition="'$(TestNativeAot)' == 'true' and '$(TargetsWasm)' == 'true'">
     <KnownILCompilerPack Update="Microsoft.DotNet.ILCompiler" ILCompilerRuntimeIdentifiers="%(ILCompilerRuntimeIdentifiers);$(TargetRid)" />

@@ -2,6 +2,7 @@
 param(
     [string]$InstallDir,
     [switch]$CI,
+    # TODO-LLVM: pins wasmtime for wasi-threads; remove once the current wasmtime supports WASI threads. See issue #411.
     # NAOT-LLVM: install the wasmtime of wasmtime-threads-version.txt, which still has wasi-threads, for threaded WASI.
     [switch]$Threads
 )

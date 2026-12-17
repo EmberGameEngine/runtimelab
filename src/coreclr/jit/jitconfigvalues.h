@@ -917,6 +917,7 @@ RELEASE_CONFIG_INTEGER(JitGcStress, "JitGcStress", 0)
 // scanning does not keep them alive. Off by default: it costs ~1.8% code size (Blazor template, brotli).
 RELEASE_CONFIG_INTEGER(JitClearDeadShadowSlots, "JitClearDeadShadowSlots", 0)
 // NAOT-LLVM: ILC selects the tag by target platform, which cannot be inferred from JIT bitness.
+// TODO-LLVM: remove once the EE reports the function pointer tag through the JIT-EE interface. See issue #406.
 RELEASE_CONFIG_INTEGER(JitFatPointerMask, "JitFatPointerMask", 2)
 // Give volatile accesses acquire/release ordering and make memory barriers full fences.
 RELEASE_CONFIG_INTEGER(JitOrderedVolatile, "JitOrderedVolatile", 0)

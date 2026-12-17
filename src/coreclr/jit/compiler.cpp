@@ -2057,6 +2057,7 @@ bool Compiler::notifyInstructionSetUsage(CORINFO_InstructionSet isa, bool suppor
 {
 #ifdef TARGET_LLVM
     // NAOT-LLVM: The EE maps this virtual ISA to PackedSimd, which would require WebAssembly.
+    // TODO-LLVM: remove once the EE reports Vector128 support for native targets itself. See issue #406.
     if ((isa == InstructionSet_Vector128) && m_llvm->SupportsNativeVector128())
     {
         return supported;

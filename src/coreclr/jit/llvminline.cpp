@@ -189,6 +189,8 @@ class RuntimeHelpers
         ir.CreateRetVoid();
     }
 
+    // TODO-LLVM: IR copy of the runtime allocation helper, kept in sync by hand; remove once the helper bitcode
+    // can be inlined directly. See issue #400.
     // Mirror Runtime/Llvm/AllocFast.cpp. Finalizable and specially aligned objects
     // retain their dedicated helpers. Never advance alloc_ptr on a failing allocation.
     void allocation(StringRef name, bool array)
@@ -260,6 +262,8 @@ class RuntimeHelpers
         return ir.CreateGEP(ir.getInt8Ty(), table, ir.CreateLShr(ir.CreatePtrToInt(address, sizeType), shift));
     }
 
+    // TODO-LLVM: IR copy of the runtime write barrier, kept in sync by hand; remove once the helper bitcode
+    // can be inlined directly. See issue #400.
     // Keep in sync with Runtime/Llvm/WriteBarrier.inl. In particular write watch must
     // run even for null and old-generation references, before the ephemeral range test.
     void barrier(StringRef name, bool checked)

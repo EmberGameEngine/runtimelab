@@ -55,6 +55,7 @@ if (CLR_CMAKE_NATIVEAOT_LLVM_SMOKE_TESTS)
     add_subdirectory(nativeaot/SmokeTests/SharedLibrary)
     return()
 elseif (CLR_CMAKE_TARGET_BROWSER OR CLR_CMAKE_TARGET_WASI)
+    # TODO-LLVM: the native test directories built for WebAssembly are selected here; remove once the shared CMake files support WebAssembly targets. See issue #422.
     # NativeAOT-LLVM: only compile the native parts of the tests that run on WebAssembly. The other native test
     # directories with a CMakeLists.txt are left out on purpose:
     #   nativeaot/SmokeTests/SharedLibrary: its native driver loads the library with dlopen. The WebAssembly library is

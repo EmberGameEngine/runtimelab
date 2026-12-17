@@ -17,6 +17,7 @@ class BasicThreading
     {
         SimpleReadWriteThreadStaticTest.Run(42, "SimpleReadWriteThreadStatic");
 
+        // TODO-LLVM: skipped on WebAssembly without threads or blocking waits; run it once those are supported. See issue #426.
         // NAOT-LLVM: Task.Wait blocks the thread, which WebAssembly without threads cannot.
         if (RuntimeFeature.IsMultithreadingSupported)
             ThreadStaticsTestWithTasks.Run();
@@ -24,6 +25,7 @@ class BasicThreading
         if (ThreadStaticAlignmentTest.Run() != Pass)
             return Fail;
 
+        // TODO-LLVM: skipped on WebAssembly without threads or blocking waits; run it once those are supported. See issue #426.
         // NAOT-LLVM: WebAssembly without threads cannot start a Thread.
         if (!OperatingSystem.IsAndroid() && RuntimeFeature.IsMultithreadingSupported)
         {
@@ -33,6 +35,7 @@ class BasicThreading
                 return Fail;
         }
 
+        // TODO-LLVM: skipped on WebAssembly without threads or blocking waits; run it once those are supported. See issue #426.
         // NAOT-LLVM: the timers fire on another thread, while the test blocks this one waiting for them.
         if (RuntimeFeature.IsMultithreadingSupported && TimerTest.Run() != Pass)
             return Fail;

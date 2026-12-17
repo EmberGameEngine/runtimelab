@@ -124,6 +124,8 @@ namespace ILCompiler.DependencyAnalysis
                     command |= StackTraceDataCommand.IsStackTraceHidden;
                 }
 
+                // TODO-LLVM: methods are identified by unwind info or function index instead of a code address; remove once stack trace
+                // data is not tied to code addresses. See issue #399.
                 // NAOT-LLVM: code compiled by LLVM uses method-level stack trace "IP"s.
                 if (factory.Target.IsLlvmCodegen)
                 {

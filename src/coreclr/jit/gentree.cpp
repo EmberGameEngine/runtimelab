@@ -5567,6 +5567,8 @@ bool Compiler::gtCanSwapOrder(GenTree* firstNode, GenTree* secondNode)
 }
 
 #ifdef TARGET_LLVM
+// TODO-LLVM: copy of CodeGen::genCreateAddrMode, kept in sync by hand; remove once address mode marking is
+// skipped for LLVM or the upstream implementation is shared. See issue #35.
 bool genCreateAddrMode(Compiler* compiler,
                        GenTree*  addr,
                        bool      fold,

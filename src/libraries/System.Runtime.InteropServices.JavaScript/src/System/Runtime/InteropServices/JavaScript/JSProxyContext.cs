@@ -71,6 +71,7 @@ namespace System.Runtime.InteropServices.JavaScript
 #endif
         public bool IsCurrentThread()
         {
+// TODO-LLVM: NativeAOT runs managed code on the browser's main thread, unlike the CoreCLR browser host; remove once the interop has a thread model that fits both. See issue #415.
 #if CORECLR
             // NAOT-LLVM: NativeAOT runs managed code on the browser's main thread too: Main, and the [JSExport]s which
             // JS calls there. The Mono runtime runs it on a thread of its own ("deputy").

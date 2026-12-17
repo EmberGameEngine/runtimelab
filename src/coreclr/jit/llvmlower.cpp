@@ -824,7 +824,7 @@ void Llvm::lowerStoreBlk(GenTreeBlk* storeBlkNode)
     lowerIndir(storeBlkNode);
 }
 
-// TODO-LLVM: Almost a direct copy from lower.cpp which is not included for Wasm.
+// TODO-LLVM: Almost a direct copy from lower.cpp which is not included for Wasm. Remove once lower.cpp is shared. See issue #398.
 //------------------------------------------------------------------------
 // LowerArrLength: lower an array length
 //
@@ -911,6 +911,7 @@ void Llvm::lowerReturn(GenTreeUnOp* retNode)
         normalizeStructUse(retValUse, layout);
     }
 
+    // TODO-LLVM: remove once morph normalizes return types. See issue #403.
     // Morph can create pretty much any type mismatch here (struct <-> primitive, primitive <-> struct, etc).
     // Fix these by spilling to a temporary (we could do better but it is not worth it, upstream will get rid
     // of the important cases). Exclude zero-init-ed structs (codegen supports them directly).
@@ -934,6 +935,7 @@ void Llvm::lowerReturn(GenTreeUnOp* retNode)
 //------------------------------------------------------------------------
 // lowerReturnSuspend: Lower a GT_RETURN_SUSPEND by making it a terminator.
 //
+// TODO-LLVM: mirror of the upstream lowering, kept in sync by hand; remove once lower.cpp is shared. See issue #398.
 // Mirrors "Lowering::LowerReturnSuspend". The async transformation can leave
 // the suspension in a block that is not (yet) a BBJ_RETURN one, with dead
 // code after it.
@@ -1036,6 +1038,7 @@ void Llvm::insertNullCheckForCall(GenTreeCall* callNode)
 
 void Llvm::lowerDelegateInvoke(GenTreeCall* callNode)
 {
+    // TODO-LLVM: copy of the upstream lowering, kept in sync by hand; remove once lower.cpp is shared. See issue #398.
     // Copy of the corresponding "Lower::LowerDelegateInvoke".
     assert(callNode->IsDelegateInvoke());
 
@@ -1574,6 +1577,7 @@ void Llvm::lowerCollectOptimizationFacts(GenTree* node)
 //
 // Notes:
 //    (Almost) exact copy of Lowering::IsInvariantInRange.
+// TODO-LLVM: kept in sync by hand; remove once lower.cpp is shared. See issue #398.
 //
 bool Llvm::isInvariantInRange(GenTree* node, GenTree* endExclusive)
 {

@@ -9,10 +9,11 @@ success &= RunTest(DeadCodeElimination.Run);
 success &= RunTest(FeatureSwitches.Run);
 success &= RunTest(ILLinkDescriptor.Run);
 success &= RunTest(DependencyInjectionPattern.Run);
-#if !CODEGEN_WASM // TODO-LLVM: NativeLibrary.GetMainProgramHandle/GetExport are not supported on WASM.
+#if !CODEGEN_WASM // TODO-LLVM: NativeLibrary.GetMainProgramHandle/GetExport are not supported on WASM. See issue #426.
 success &= RunTest(UnmanagedCallersOnlyAssociatedSourceType.Run);
 #endif
 
+// TODO-LLVM: exits with 0 instead of the upstream 100 because WASI hosts only report success or failure; remove once the launcher maps the exit code (wasi:cli exit-with-code). See issue #40.
 return success ? 0 : 1;
 
 static bool RunTest(Func<int> t, [CallerArgumentExpression(nameof(t))] string name = null)

@@ -77,7 +77,7 @@ namespace ILCompiler
             if (context.Target.Architecture is TargetArchitecture.X86 or TargetArchitecture.X64)
             {
                 // System.IO.Hashing assumes PCLMULQDQ also provides the SSE2 byte-shift APIs.
-                // TODO-LLVM: Remove this substitution when the SSE2 family is implemented.
+                // TODO-LLVM: Remove this substitution when the SSE2 family is implemented. See issue #318.
                 MethodDesc hashingSupport = context.GetModuleForSimpleName("System.IO.Hashing", throwIfNotFound: false)
                     ?.GetType("System.IO.Hashing"u8, "VectorHelper"u8, throwIfNotFound: false)
                     ?.GetMethod("get_IsSupported"u8, null);

@@ -46,6 +46,7 @@ namespace Internal.Runtime.CompilerHelpers
 
         internal static unsafe void InitializeCommandLineArgs(int argc, sbyte** argv)
         {
+// TODO-LLVM: JSPI suspension of the main thread is hooked into the shared wait code; remove once the shared sources have a platform hook for suspendable browser waits. See issue #414.
 #if TARGET_BROWSER
             // NAOT-LLVM: The waits of Main can suspend the "main" export (WasmJspi.Browser.cs).
             if (WasmJspi.IsSupported)
@@ -95,6 +96,7 @@ namespace Internal.Runtime.CompilerHelpers
                 ReachabilityInstrumentationSupport.Shutdown();
             }
 
+// TODO-LLVM: JSPI suspension of the main thread is hooked into the shared wait code; remove once the shared sources have a platform hook for suspendable browser waits. See issue #414.
 #if TARGET_BROWSER
             // NAOT-LLVM: See InitializeCommandLineArgs.
             if (WasmJspi.IsSupported)

@@ -34,6 +34,7 @@ namespace Internal.JitInterface
     //
     // Notably, the current implementation has a lot of room for TP improvement: we don't need all the information UDTD provides
     // in the compilation phase. Fixing this implies changing upstream code, however.
+    // TODO-LLVM: the whole descriptor is built for the compilation phase; remove once it can build only what is requested. See issue #402.
     // TODO-LLVM-Upstream: augment UDTD to allow only requesting what we need.
     //
     internal sealed unsafe partial class CorInfoImpl

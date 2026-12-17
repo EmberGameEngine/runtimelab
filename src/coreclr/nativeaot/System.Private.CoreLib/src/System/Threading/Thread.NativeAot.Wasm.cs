@@ -16,6 +16,7 @@ namespace System.Threading
             Internal.Console.Error.Write(new string(stack, 0, length) + Environment.NewLineConst);
         }
 
+// TODO-LLVM: mirrors fields of the Mono thread that the JS interop reads through UnsafeAccessor; remove once the interop gets the thread data from a runtime-neutral API. See issue #415.
 #if TARGET_BROWSER && FEATURE_WASM_MANAGED_THREADS
         // NAOT-LLVM: the fields of the Mono thread which the JS interop (System.Runtime.InteropServices.JavaScript) uses
         // through UnsafeAccessor: JSProxyContext.GetNativeThreadId and JSHostImplementation.SetHasExternalEventLoop.

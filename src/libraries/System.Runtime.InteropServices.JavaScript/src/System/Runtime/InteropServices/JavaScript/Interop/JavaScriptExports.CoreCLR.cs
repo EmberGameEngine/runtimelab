@@ -81,6 +81,7 @@ namespace System.Runtime.InteropServices.JavaScript
                 var holder = ctx.GetPromiseHolder(arg1.slot.GCHandle);
                 JSHostImplementation.ToManagedCallback callback;
 
+// TODO-LLVM: copy of the Mono runtime's handling of a promise that settles before it is marshalled; remove once the CoreCLR browser interop supports threads. See issue #415.
 #if FEATURE_WASM_MANAGED_THREADS
                 // NAOT-LLVM: like the Mono runtime: the promise of a JSImport which another thread sent here can settle
                 // before that thread marshalled the result to a Task.

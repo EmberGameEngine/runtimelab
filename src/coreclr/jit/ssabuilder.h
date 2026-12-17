@@ -58,7 +58,7 @@ private:
     // NAOT-LLVM: the LLVM Jit also builds SSA for LIR, after lowering. See llvmssabuilder.cpp.
     static bool HasMemorySsa(BasicBlock* block)
     {
-        // TODO-LLVM: LIR memory liveness is NYI upstream. Delete when that is fixed.
+        // TODO-LLVM: LIR memory liveness is NYI upstream. Delete when that is fixed. See issue #401.
         return !block->IsLIR();
     }
 

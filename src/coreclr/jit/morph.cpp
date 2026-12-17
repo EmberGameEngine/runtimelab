@@ -2259,7 +2259,8 @@ bool Compiler::fgTryMorphStructArg(CallArg* arg)
         if (argNode->OperIs(GT_LCL_VAR) &&
             (lvaGetPromotionType(argNode->AsLclVar()->GetLclNum()) == PROMOTION_TYPE_INDEPENDENT))
         {
-            // TODO-LLVM: see https://github.com/dotnet/runtimelab/issues/3191
+            // TODO-LLVM: promoted struct arguments are kept whole instead of being decomposed into field lists;
+            // remove once morph supports this ABI. See issue #403.
 #ifndef TARGET_LLVM
             // TODO-Arm-CQ: support decomposing "large" promoted structs into field lists.
             if (!isSplit)
@@ -2285,7 +2286,8 @@ bool Compiler::fgTryMorphStructArg(CallArg* arg)
         {
             lvaSetVarDoNotEnregister(argNode->AsLclFld()->GetLclNum() DEBUGARG(DoNotEnregisterReason::LocalField));
         }
-        // TODO-LLVM: see https://github.com/dotnet/runtimelab/issues/3191
+        // TODO-LLVM: promoted struct arguments are kept whole instead of being decomposed into field lists;
+        // remove once morph supports this ABI. See issue #403.
 #ifndef TARGET_LLVM
         else if (argNode->OperIs(GT_BLK))
         {
@@ -7483,7 +7485,8 @@ GenTree* Compiler::fgMorphSmpOp(GenTree* tree, bool* optAssertionPropDone)
         {
             GenTree*& retVal = tree->AsOp()->ReturnValueRef();
 
-            // TODO-LLVM: see https://github.com/dotnet/runtimelab/issues/3191
+            // TODO-LLVM: promoted struct arguments are kept whole instead of being decomposed into field lists;
+            // remove once morph supports this ABI. See issue #403.
 #ifndef TARGET_LLVM
             // Apply some optimizations that change the type of the return.
             // These are not applicable when this is a merged return that will
@@ -8438,7 +8441,8 @@ DONE_MORPHING_CHILDREN:
             }
             break;
 
-            // TODO-LLVM: see https://github.com/dotnet/runtimelab/issues/3191
+            // TODO-LLVM: promoted struct arguments are kept whole instead of being decomposed into field lists;
+            // remove once morph supports this ABI. See issue #403.
 #ifndef TARGET_LLVM
         case GT_RETURN:
         case GT_SWIFT_ERROR_RET:

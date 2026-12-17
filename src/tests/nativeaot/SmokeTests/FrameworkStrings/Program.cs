@@ -75,4 +75,5 @@ if (refNames.Length != 0)
 ResourceClasses.Check();
 #endif
 
+// TODO-LLVM: exits with 0 instead of the upstream 100 because WASI hosts only report success or failure; remove once the launcher maps the exit code (wasi:cli exit-with-code). See issue #40.
 return 0;
