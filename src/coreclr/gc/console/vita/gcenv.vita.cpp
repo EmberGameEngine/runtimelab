@@ -5,7 +5,6 @@
 
 #include <stdint.h>
 #include <stddef.h>
-#include <unistd.h>
 #include <psp2/kernel/clib.h>
 #include <psp2/kernel/cpu.h>
 #include <psp2/kernel/sysmem.h>
@@ -78,11 +77,13 @@ uint32_t ConsolePlatformCurrentProcessor(void)
     return (uint32_t)sceKernelGetCpuId();
 }
 
+// The kernel's id of the process, rather than newlib's getpid.
 uint32_t ConsolePlatformProcessId(void)
 {
-    return (uint32_t)getpid();
+    return (uint32_t)sceKernelGetProcessId();
 }
 
+// A trap stops in an attached debugger, and ends the process otherwise.
 void ConsolePlatformDebugBreak(void)
 {
     __builtin_trap();
@@ -94,7 +95,8 @@ void ConsolePlatformDebugOutput(const char* message, size_t length)
     sceClibPrintf("%.*s", (int)length, message);
 }
 
-// The system does not report its cache sizes. This is a guess: it makes the first generation budget 256 KB.
+// The system does not report its cache sizes. This is a guess, not a measured value: it makes the first generation
+// budget 256 KB.
 size_t ConsolePlatformCacheSize(void)
 {
     return 512 * 1024;
