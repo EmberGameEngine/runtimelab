@@ -19,6 +19,7 @@
 #include "gcenv.h"
 #include "gcenv.ee.h"
 
+#include <ogc/libversion.h>
 #include <tuxedo/thread.h>
 
 #include "PalConsole.h"
@@ -221,9 +222,12 @@ extern "C" int __cxa_thread_atexit(void (*destructor)(void*), void* object, void
     return 0;
 }
 
-// libogc 3.2.1 leaves an exiting thread the owner of the FPU (SPRG3), so the next thread to use it saves the FPU
-// registers into the control block of the finished thread, which pthread_join has freed by then. libogc fixed this
-// after 3.2.1 (7d4b8b3, "avoid keeping stale FPU context on thread exit").
+// libogc up to 3.2.1 leaves an exiting thread the owner of the FPU (SPRG3), so the next thread to use it saves the
+// FPU registers into the control block of the finished thread, which pthread_join has freed by then. libogc fixed
+// this in its commit 7d4b8b3 ("avoid keeping stale FPU context on thread exit"), which no release has yet: 3.2.1 is
+// the latest, and a build of libogc from its repository reports the same version, where this is a harmless repeat.
+// TODO-LLVM: Remove this once the libogc that the port supports at least has the fix.
+#if _V_MAJOR_ < 3 || (_V_MAJOR_ == 3 && (_V_MINOR_ < 2 || (_V_MINOR_ == 2 && _V_PATCH_ <= 1)))
 static void ReleaseFpu()
 {
     PPCIrqState state = PPCIrqLockByMsr();
@@ -233,6 +237,11 @@ static void ReleaseFpu()
     }
     PPCIrqUnlockByMsr(state);
 }
+#else
+static void ReleaseFpu()
+{
+}
+#endif
 
 // Runs the destructors of the thread-locals of the current thread, frees them, and releases the FPU.
 void PalConsoleThreadExit()
