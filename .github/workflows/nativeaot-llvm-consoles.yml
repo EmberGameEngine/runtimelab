@@ -5,7 +5,8 @@
 # Jobs:
 #   host-tests   eng/consoles/run-host-tests.sh on Linux
 #   consoles     lists the consoles: every eng/consoles/<os>/env.sh with a CONSOLE_CI_IMAGE
-#   build        per console, in its SDK's container: eng/consoles/build-console-sdk.sh <os> --runtime-only
+#   build        per console, in its SDK's container: eng/consoles/build-console-sdk.sh <os> --runtime-only, then
+#                eng/consoles/<os>/test-runtime.sh if the console has one
 name: NativeAOT-LLVM consoles
 
 on:
@@ -114,6 +115,11 @@ jobs:
         run: eng/consoles/${{ matrix.os }}/ci-setup.sh
       - name: Build the runtime
         run: LLVM_BIN="${LLVM_BIN:-/usr/lib/llvm-$LLVM_VERSION/bin}" eng/consoles/build-console-sdk.sh "${{ matrix.os }}" --runtime-only
+      - name: Test the runtime
+        run: |
+          if [ -x "eng/consoles/${{ matrix.os }}/test-runtime.sh" ]; then
+            LLVM_BIN="${LLVM_BIN:-/usr/lib/llvm-$LLVM_VERSION/bin}" "eng/consoles/${{ matrix.os }}/test-runtime.sh"
+          fi
       - name: Upload the runtime
         uses: actions/upload-artifact@v4
         with:
