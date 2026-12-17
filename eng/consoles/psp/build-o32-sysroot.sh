@@ -298,7 +298,7 @@ step_shims() {
 	rm -rf "$B/shims"
 	python3 -I "$here/gen-stub-shims.py" --sdk "$SYS/sdk" \
 		--sysinclude "$("$CLANG" -print-resource-dir)/include" --sysinclude "$SYS/include" \
-		--clang "$CLANG" --cc "$CC32" --binutils "$PSPDEV/bin/psp-" --work "$B/shims" --report "$O32/shims.txt"
+		--clang "$CLANG" --cc "$CC32" --cxx "$CXX32" --binutils "$PSPDEV/bin/psp-" --work "$B/shims" --report "$O32/shims.txt"
 }
 
 step_crt() {

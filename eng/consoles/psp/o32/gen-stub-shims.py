@@ -173,8 +173,12 @@ def callback_macro(name, kinds):
     lines += ['jal " #fn "', 'nop', f'lw $ra, {frame - 4}($sp)', 'jr $ra', f'addiu $sp, $sp, {frame}',
               '.end " #name "', '.set pop', '.popsection']
     asm = '\\n'.join(l.replace('\t', ' ') for l in lines)
-    return (f'/* Wraps an o32 function `fn` as an EABI {name} named `name`. */\n'
-            f'#define PSP_O32_CALLBACK_{name}(name, fn) __asm__("{asm}\\n")\n')
+    # The declaration gives `name` the type of the callback, so that C and C++ see the adapter that the assembly
+    # defines. The asm label keeps C++ from mangling the name.
+    return (f'/* Declares `name` as an EABI {name} and wraps the o32 function `fn` in it. */\n'
+            f'#define PSP_O32_CALLBACK_{name}(name, fn) \\\n'
+            f'    extern __typeof__(*({name})0) name __asm__(#name); \\\n'
+            f'    __asm__("{asm}\\n")\n')
 
 
 def split_function_type(t):
@@ -266,12 +270,46 @@ def shim_source(name, moves):
             f'\t.end\t{name}\n\t.size\t{name}, .-{name}\n')
 
 
+def check_callbacks(args, types, sdk_include):
+    """Compiles the callback macros as C and C++: each must declare its adapter with the type of the callback.
+
+    One instance per macro of the SDK header, plus a synthetic callback with float and stack arguments, since the
+    SDK has none with floats. The sources are only assembled, so the handlers are left undefined.
+    """
+    headers = {}
+    for name in types:
+        for h in sorted(os.listdir(sdk_include)):
+            if h.endswith('.h') and h != 'as_reg_compat.h':
+                with open(os.path.join(sdk_include, h), errors='replace') as f:
+                    if re.search(rf'typedef[^;]*\b{name}\b', f.read()):
+                        headers[name] = h
+                        break
+    synthetic = ['f', 'w', 'w', 'w', 'w', 'f', 'w']
+    src = ['#include <pspkernel.h>']
+    src += [f'#include <{h}>' for h in sorted(set(headers.values()))]
+    src += ['#include <psp-o32-callback.h>',
+            'typedef float (*PspO32CheckCallback)(float, int, int, int, int, float, int);',
+            callback_macro('PspO32CheckCallback', synthetic).rstrip('\n')]
+    for name in sorted(types) + ['PspO32CheckCallback']:
+        src += [f'extern __typeof__(*({name})0) handler_{name};',
+                f'PSP_O32_CALLBACK_{name}(adapter_{name}, handler_{name});',
+                f'{name} check_{name} = adapter_{name};']
+    path = os.path.join(args.work, 'callback-check.c')
+    with open(path, 'w') as f:
+        f.write('\n'.join(src) + '\n')
+    for compiler, language in ((args.cc, 'c'), (args.cxx or args.cc, 'c++')):
+        subprocess.run([compiler, '-x', language, '-O2', '-Wall', '-Werror', '-D_PSP_FW_VERSION=600',
+                        '-I', sdk_include, '-c', path, '-o', os.path.join(args.work, f'callback-check-{language}.o')],
+                       check=True)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--sdk', required=True, help='o32 psp/sdk directory (include/ and lib/)')
     ap.add_argument('--sysinclude', action='append', default=[], help='newlib and clang header dirs')
     ap.add_argument('--clang', required=True)
     ap.add_argument('--cc', required=True, help='o32 C compiler used to assemble the shims')
+    ap.add_argument('--cxx', help='o32 C++ compiler that checks the callback macros as C++')
     ap.add_argument('--binutils', required=True, help='prefix such as /path/bin/psp-')
     ap.add_argument('--work', required=True)
     ap.add_argument('--report', required=True)
@@ -333,7 +371,7 @@ def main():
         subprocess.run([args.binutils + 'ar', 'r', archive] + list(shimmed), cwd=work, check=True)
 
     bad = [r for r in report if r.split('\t')[2] in ('aggregate', 'stackargs')]
-    cb, macros = [], []
+    cb, macros, macro_types = [], [], []
     for name, (t, kinds) in sorted(callbacks.items()):
         if 's' in kinds:
             cb.append(f'{name}\t{t}\tunsupported')
@@ -341,6 +379,7 @@ def main():
         try:
             if callback_body(kinds) is not None:
                 macros.append(callback_macro(name, kinds))
+                macro_types.append(name)
                 cb.append(f'{name}\t{t}\tPSP_O32_CALLBACK_{name}')
         except ValueError:
             cb.append(f'{name}\t{t}\tunsupported')
@@ -351,6 +390,7 @@ def main():
                 '#ifndef PSP_O32_CALLBACK_H\n#define PSP_O32_CALLBACK_H\n')
         f.write(''.join(macros))
         f.write('#endif\n')
+    check_callbacks(args, macro_types, os.path.join(args.sdk, 'include'))
     with open(args.report, 'w') as f:
         f.write('# archive\tstub\tshim\tprototype\n')
         f.write('\n'.join(report) + '\n')
