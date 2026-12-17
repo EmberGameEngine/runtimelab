@@ -83,6 +83,8 @@ void GCToOSInterface::Sleep(uint32_t sleepMSec)
     EmbeddedPlatformSleep(sleepMSec);
 }
 
+// TODO-LLVM: every yield sleeps 1 ms and switchCount is ignored, since the embedded schedulers do not time-slice;
+//   remove once spin waits escalate to a sleep or blocking wait in the callers. See issue #434.
 // The GC yields when it waits for a lock or for another thread, which may have a lower priority (the finalizer
 // thread, or a game's worker thread that holds a GC lock). Most callers pass a switchCount of 0, so the yield
 // cannot escalate, and it must let every lower priority run, see EmbeddedPlatformYield.

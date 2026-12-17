@@ -785,6 +785,8 @@ void PalSleep(uint32_t milliseconds)
 UInt32_BOOL __stdcall PalSwitchToThread()
 {
 #ifdef TARGET_EMBEDDED
+    // TODO-LLVM: every yield sleeps 1 ms, since the embedded schedulers do not time-slice; remove once spin waits
+    //   escalate to a sleep or blocking wait in the callers. See issue #434.
     // NAOT-LLVM: the embedded platforms do not time-slice, and sched_yield only yields to threads of the same priority.
     // Let threads of a lower priority, such as the finalizer thread, reach a GC safe point.
     EmbeddedPlatformYield();
