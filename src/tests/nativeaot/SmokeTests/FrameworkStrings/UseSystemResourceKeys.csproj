@@ -9,8 +9,6 @@
     <CLRTestTargetUnsupported Condition="'$(IlcMultiModule)' == 'true'">true</CLRTestTargetUnsupported>
     <!-- Test infra issue on apple devices: https://github.com/dotnet/runtime/issues/89917 -->
     <CLRTestTargetUnsupported Condition="'$(TargetsAppleMobile)' == 'true'">true</CLRTestTargetUnsupported>
-    <!-- TODO-LLVM: exits with 0 instead of the upstream 100 because WASI hosts only report success or failure; remove once the launcher maps the exit code (wasi:cli exit-with-code). See issue #40. -->
-    <CLRTestExitCode>0</CLRTestExitCode>
     <RequiresProcessIsolation>true</RequiresProcessIsolation>
     <ReferenceXUnitWrapperGenerator>false</ReferenceXUnitWrapperGenerator>
   </PropertyGroup>

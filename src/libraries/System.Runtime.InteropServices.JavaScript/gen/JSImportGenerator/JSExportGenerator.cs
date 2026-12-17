@@ -50,7 +50,7 @@ namespace Microsoft.Interop.JavaScript
 
             IncrementalValueProvider<StubEnvironment> stubEnvironment = context.CreateStubEnvironmentProvider();
 
-            IncrementalValuesProvider<(MemberDeclarationSyntax, StatementSyntax, AttributeListSyntax)> generateSingleStub = methodsToGenerate
+            IncrementalValuesProvider<IncrementalStubGenerationContext> stubInformation = methodsToGenerate
                 .Combine(stubEnvironment)
                 .Select(static (data, ct) => new
                 {
@@ -61,7 +61,17 @@ namespace Microsoft.Interop.JavaScript
                 .Select(
                     static (data, ct) => CalculateStubInformation(data.Syntax, data.Symbol, data.Environment, ct)
                 )
-                .WithTrackingName(StepNames.CalculateStubInformation)
+                .WithTrackingName(StepNames.CalculateStubInformation);
+
+            // NAOT-LLVM: two exports with one WASM export name would bind JS to the wrong method (LLVM renames
+            // the second function of a module silently), so report them. With the reversible encoding, only
+            // overloads whose parameter types hash to the same value can collide.
+            context.RegisterDiagnostics(stubInformation
+                .Select(static (data, ct) => (Name: GetUnmanagedEntryPointName(data.SignatureContext), Method: data.SignatureContext.MethodName, Location: data.DiagnosticLocation.FallbackLocation))
+                .Collect()
+                .SelectMany(static (exports, ct) => GetExportNameCollisions(exports)));
+
+            IncrementalValuesProvider<(MemberDeclarationSyntax, StatementSyntax, AttributeListSyntax)> generateSingleStub = stubInformation
                 .Select(
                     static (data, ct) => GenerateSource(data)
                 )
@@ -159,6 +169,21 @@ namespace Microsoft.Interop.JavaScript
         private static string GetUnmanagedEntryPointName(JSSignatureContext sig)
         {
             return FixupSymbolName(sig.QualifiedMethodName + "_" + sig.TypesHash);
+        }
+
+        private static IEnumerable<DiagnosticInfo> GetExportNameCollisions(ImmutableArray<(string Name, string Method, Location Location)> exports)
+        {
+            foreach (var group in exports.GroupBy(static e => e.Name, StringComparer.Ordinal))
+            {
+                if (group.Count() < 2)
+                    continue;
+
+                string methods = string.Join(", ", group.Select(static e => e.Method));
+                foreach (var export in group)
+                {
+                    yield return DiagnosticInfo.Create(GeneratorDiagnostics.JSExportNameCollision, export.Location, export.Method, methods);
+                }
+            }
         }
 
         // NAOT-LLVM: the export names must be reversible, so that two different names never share a symbol

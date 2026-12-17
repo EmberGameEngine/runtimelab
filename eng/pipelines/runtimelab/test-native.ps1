@@ -33,9 +33,8 @@ try
         Push-Location "$TestDir/$Path"
         try
         {
-            $Expected = $Name -in 'WasmThreads', 'GcPollLoops', 'SharedLibrary', 'LlvmDiagnostics' ? 100 : 0
             & "./native/$Name.exe"
-            if ($LASTEXITCODE -ne $Expected) { throw "$Project exited with $LASTEXITCODE (expected $Expected)" }
+            if ($LASTEXITCODE -ne 100) { throw "$Project exited with $LASTEXITCODE (expected 100)" }
         }
         finally
         {
@@ -76,5 +75,5 @@ finally
     Pop-Location
 }
 
-# The last test returns 100 on success. Do not propagate that exit code to the CI runner.
+# The tests return 100 on success. Do not propagate that exit code to the CI runner.
 exit 0
