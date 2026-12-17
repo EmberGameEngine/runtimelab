@@ -33,4 +33,10 @@
   <ItemGroup Condition="$(TargetArchitecture) == 'wasm' or '$(NativeCodeGen)' == 'llvm'">
     <DirectPInvoke Include="PInvokeNative" />
   </ItemGroup>
+  <!-- NAOT-LLVM: Windows links the direct calls with the import library of the DLL, which the static library glob of the test
+       build picks up. On Unix they bind to the shared library itself, which is next to the test (the rpath of the executable). -->
+  <ItemGroup Condition="'$(NativeCodeGen)' == 'llvm' and '$(TargetArchitecture)' != 'wasm' and '$(TargetOS)' != 'windows'">
+    <NativeLibrary Include="$(OutDir)libPInvokeNative.dylib" Condition="'$(TargetOS)' == 'osx'" />
+    <NativeLibrary Include="$(OutDir)libPInvokeNative.so" Condition="'$(TargetOS)' != 'osx'" />
+  </ItemGroup>
 </Project>
