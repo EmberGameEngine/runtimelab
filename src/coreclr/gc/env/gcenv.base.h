@@ -196,6 +196,11 @@ typedef DWORD (WINAPI *PTHREAD_START_ROUTINE)(void* lpThreadParameter);
  #define MemoryBarrier __sync_synchronize
 #endif // __riscv
 
+#ifdef TARGET_CONSOLE
+// NAOT-LLVM: the consoles whose CPU is not ARM.
+#include "../console/consolearch.h"
+#endif // TARGET_CONSOLE
+
 #endif // _MSC_VER
 
 #ifdef _MSC_VER
