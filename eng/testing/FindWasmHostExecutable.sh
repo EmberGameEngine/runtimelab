@@ -32,6 +32,10 @@ elif [ -e "${dirname}/${exename}.wasm" ]; then
       exit 1
     fi
     WASM_HOST_EXECUTABLE="wasmtime run -W threads=y,shared-memory=y -S threads=y --dir=."
+    # NAOT-LLVM: WASI has no API for the processor count: pass the runtime's override on to the guest.
+    if [ -n "${DOTNET_PROCESSOR_COUNT:-}" ]; then
+      WASM_HOST_EXECUTABLE="$WASM_HOST_EXECUTABLE --env DOTNET_PROCESSOR_COUNT"
+    fi
   fi
   WASM_BINARY_TO_EXECUTE="${dirname}/${exename}.wasm"
 fi

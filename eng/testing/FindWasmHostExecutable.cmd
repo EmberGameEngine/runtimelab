@@ -28,14 +28,16 @@ if exist "%__WasmBinaryPathWithoutExtension%.js" (
 if "%__WasmBinaryExtension%" == ".wasm" (
   :: Assume wasmtime is in PATH.
   set WASM_HOST_EXECUTABLE=wasmtime run -S http --dir=.
-  :: NAOT-LLVM: a threaded build (WasmEnableThreads) is a WASI preview 1 module that needs wasi-threads.
-  :: wasmtime 47 removed wasi-threads: see docs/using-nativeaot/wasi-threads.md.
+  rem NAOT-LLVM: a threaded build (WasmEnableThreads) is a WASI preview 1 module that needs wasi-threads.
+  rem wasmtime 47 removed wasi-threads: see docs/using-nativeaot/wasi-threads.md.
   if "%WASM_ENABLE_THREADS%" == "true" (
     set __WasmtimeMajor=
     for /f "tokens=2 delims=. " %%v in ('wasmtime --version 2^>nul') do if not defined __WasmtimeMajor set __WasmtimeMajor=%%v
     if not defined __WasmtimeMajor goto :WasmtimeNoThreads
     if !__WasmtimeMajor! GTR 46 goto :WasmtimeNoThreads
     set WASM_HOST_EXECUTABLE=wasmtime run -W threads=y,shared-memory=y -S threads=y --dir=.
+    rem NAOT-LLVM: WASI has no API for the processor count: pass the runtime's override on to the guest.
+    if defined DOTNET_PROCESSOR_COUNT set WASM_HOST_EXECUTABLE=wasmtime run -W threads=y,shared-memory=y -S threads=y --env DOTNET_PROCESSOR_COUNT --dir=.
   )
 ) else (
   if "%NODEJS_EXECUTABLE%" == "" (
