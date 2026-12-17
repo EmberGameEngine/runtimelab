@@ -3,13 +3,16 @@
 # builtins, libatomic and the import stub shims, all compiled by clang. pspdev compiles its libraries with gcc for
 # Sony's EABI, which clang does not support, and gcc's o32 passes a second float argument in $f13 where LLVM uses
 # $f14. So everything in user mode must come from clang. pspdev's psp-as assembles clang's output, so that the
-# Allegrex and VFPU instructions keep working. See docs/workflow/building/coreclr/nativeaot-llvm-psp.md.
+# Allegrex and VFPU instructions keep working. The compiler wrappers load the ExpandI64Shifts pass plugin (see
+# ExpandI64Shifts.cpp), which the script builds first, so that these libraries and the runtime get the same 64-bit
+# shifts. See docs/workflow/building/coreclr/nativeaot-llvm-psp.md.
 #
 # PSPDEV is the pspdev installation, for its binutils, gcc as the link driver and the stub NIDs. The sources go to
-# PSP_O32_SRC (<sysroot>/build/src by default). clang and the LLVM tools come from LLVM_BIN, or else from the PATH.
+# PSP_O32_SRC (<sysroot>/build/src by default). clang and the LLVM tools come from LLVM_BIN, or else from the PATH;
+# the plugin also needs llvm-config and the LLVM headers.
 #
 # Usage: build-o32-sysroot.sh <sysroot> [step...]
-# Steps: fetch host wrappers newlib pthread pspsdk shims crt builtins atomic support specs
+# Steps: fetch host plugin wrappers newlib pthread pspsdk shims crt builtins atomic support specs
 set -euo pipefail
 
 if [[ $# -lt 1 ]]; then
@@ -36,6 +39,11 @@ B="$O32/build"
 SRC="${PSP_O32_SRC:-$B/src}"
 SYS="$O32/psp"
 CLANG="$llvm_bin/clang"
+if [[ "$(uname)" == Darwin ]]; then
+	PLUGIN="$O32/lib/ExpandI64Shifts.dylib"
+else
+	PLUGIN="$O32/lib/ExpandI64Shifts.so"
+fi
 CC32="$O32/bin/psp-o32-clang"
 CXX32="$O32/bin/psp-o32-clang++"
 JOBS="${JOBS:-4}"
@@ -90,17 +98,37 @@ step_host() {
 	done
 }
 
+# LLVM's MIPS backend can fold 64-bit shifts by a variable amount to zero (see ExpandI64Shifts.cpp). The plugin that
+# expands them only needs clang and llvm-config, so it comes first, and every wrapper loads it. The SDK script copies
+# it into the SDK for the managed code.
+step_plugin() {
+	log "ExpandI64Shifts plugin"
+	local cxxflags plugin_link
+	mkdir -p "$O32/lib"
+	if [[ "$(uname)" == Darwin ]]; then
+		# The plugin takes LLVM's symbols from clang when it is loaded.
+		plugin_link=-Wl,-undefined,dynamic_lookup
+	else
+		plugin_link=-shared
+	fi
+	cxxflags="$("$llvm_bin/llvm-config" --cxxflags)"
+	[[ "$("$llvm_bin/llvm-config" --has-rtti)" == YES ]] || cxxflags+=" -fno-rtti"
+	# shellcheck disable=SC2086 # cxxflags holds several flags.
+	"$llvm_bin/clang++" -shared -fPIC -O2 -DNDEBUG $cxxflags "$plugin_link" "$here/../ExpandI64Shifts.cpp" -o "$PLUGIN"
+}
+
 step_wrappers() {
 	log "compiler wrappers"
 	mkdir -p "$O32/bin" "$O32/libexec" "$SYS/include"
 	for t in clang clang++; do
 		cat >"$O32/bin/psp-o32-$t" <<-EOF
 		#!/bin/sh
-		# $t for the PSP with LLVM's o32 single-float ABI and the o32 sysroot.
-		# Assembly goes through psp-as (libexec/as), so Allegrex and VFPU instructions work.
+		# $t for the PSP with LLVM's o32 single-float ABI and the o32 sysroot, and the pass plugin that expands
+		# 64-bit shifts. Assembly goes through psp-as (libexec/as), so Allegrex and VFPU instructions work.
 		O32="\$(cd "\$(dirname "\$0")/.." && pwd)"
 		exec "$llvm_bin/$t" --target=mipsel-unknown-elf -mcpu=mips2 -mabi=32 -msingle-float -mhard-float -mfp32 \\
 		  -mno-abicalls -fno-pic -G0 -mno-check-zero-division -femulated-tls -fno-integrated-as -B"\$O32/libexec" \\
+		  -fpass-plugin="\$O32/lib/$(basename "$PLUGIN")" -Wno-unused-command-line-argument \\
 		  -include "\$O32/psp/include/psp-o32-clang.h" -nostdlibinc -idirafter "\$O32/psp/include" "\$@"
 		EOF
 	done
@@ -293,7 +321,7 @@ step_specs() {
 
 shift
 steps=("$@")
-[ ${#steps[@]} -eq 0 ] && steps=(fetch host wrappers newlib pthread pspsdk shims crt builtins atomic support specs)
+[ ${#steps[@]} -eq 0 ] && steps=(fetch host plugin wrappers newlib pthread pspsdk shims crt builtins atomic support specs)
 mkdir -p "$B"
 for s in "${steps[@]}"; do "step_$s"; done
 log done

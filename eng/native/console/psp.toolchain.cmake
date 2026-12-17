@@ -1,9 +1,9 @@
 # NAOT-LLVM: CMake toolchain for the PSP. pspdev's libraries use Sony's EABI, which neither clang nor the
 # managed code speak, so the runtime builds against the o32 sysroot in PSP_O32: pspdev's newlib, pthread-embedded
 # and pspsdk rebuilt by clang for the o32 ABI, with shims at the kernel imports. Its psp-o32-clang wrappers set
-# the CPU and ABI flags and assemble with pspdev's assembler, which knows the
-# Allegrex instructions. C++ uses the libstdc++ headers of pspdev; the runtime needs no part of libstdc++ that is
-# not in them. Only the configuration checks link programs, with psp-o32-link.
+# the CPU and ABI flags and the ExpandI64Shifts pass plugin, and assemble with pspdev's assembler, which knows
+# the Allegrex instructions. C++ uses the libstdc++ headers of pspdev; the runtime needs no part of libstdc++
+# that is not in them. Only the configuration checks link programs, with psp-o32-link.
 
 # The GC window is memory that the runtime takes at startup, see configureconsole.cmake.
 set(NAOT_CONSOLE_SMALL_GC_SEGMENTS 1)
@@ -27,13 +27,8 @@ set(CMAKE_ASM_COMPILER "${PSP_O32}/bin/psp-o32-clang")
 execute_process(COMMAND "${PSPDEV}/bin/psp-gcc" -dumpversion OUTPUT_VARIABLE gcc_version OUTPUT_STRIP_TRAILING_WHITESPACE)
 set(cxx_include "${PSPDEV}/psp/include/c++/${gcc_version}")
 set(psp_flags "-isystem ${PSP_O32}/psp/sdk/include")
-# eng/consoles/psp/env.sh builds the plugin that works around LLVM's 64-bit shifts on MIPS; see ExpandI64Shifts.cpp.
-if(NOT EXISTS "$ENV{PSP_PASS_PLUGIN}")
-  message(FATAL_ERROR "Set PSP_PASS_PLUGIN to the ExpandI64Shifts plugin that eng/consoles/psp/env.sh builds.")
-endif()
-set(psp_code_flags "${psp_flags} -fpass-plugin=$ENV{PSP_PASS_PLUGIN}")
-set(CMAKE_C_FLAGS_INIT "${psp_code_flags}")
-set(CMAKE_CXX_FLAGS_INIT "${psp_code_flags} -nostdinc++ -isystem ${cxx_include} -isystem ${cxx_include}/psp")
+set(CMAKE_C_FLAGS_INIT "${psp_flags}")
+set(CMAKE_CXX_FLAGS_INIT "${psp_flags} -nostdinc++ -isystem ${cxx_include} -isystem ${cxx_include}/psp")
 set(CMAKE_ASM_FLAGS_INIT "${psp_flags}")
 
 set(CMAKE_C_LINK_EXECUTABLE "${PSP_O32}/bin/psp-o32-link <LINK_FLAGS> <OBJECTS> -o <TARGET> <LINK_LIBRARIES>")
