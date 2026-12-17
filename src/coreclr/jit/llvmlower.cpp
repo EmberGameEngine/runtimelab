@@ -574,6 +574,8 @@ void Llvm::lowerFieldOfDependentlyPromotedStruct(GenTree* node)
 
         if (_compiler->lvaIsFieldOfDependentlyPromotedStruct(varDsc))
         {
+            bool isValueUse = node->OperIs(GT_LCL_VAR);
+
             switch (node->OperGet())
             {
                 case GT_LCL_VAR:
@@ -590,6 +592,24 @@ void Llvm::lowerFieldOfDependentlyPromotedStruct(GenTree* node)
 
                 default:
                     break;
+            }
+
+            // TODO-LLVM: moves narrow reads of promoted fields to their low bytes; remove once the JIT supports a
+            // target byte order that differs from the host. See issue #394.
+            // On a big-endian target the low bytes of the field are at its end: a small (normalize-on-load) field
+            // read as an int loads its own type, and an int read of a long field moves to the low half.
+            if ((JitConfig.JitBigEndian() != 0) && isValueUse && varTypeIsIntegral(varDsc) && varTypeIsIntegral(node))
+            {
+                unsigned fieldSize = genTypeSize(varDsc);
+                unsigned nodeSize  = genTypeSize(node);
+                if (nodeSize > fieldSize)
+                {
+                    node->ChangeType(varDsc->TypeGet());
+                }
+                else if (nodeSize < fieldSize)
+                {
+                    offset += static_cast<uint16_t>(fieldSize - nodeSize);
+                }
             }
 
             lclVar->SetLclNum(varDsc->lvParentLcl);

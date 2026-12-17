@@ -52,6 +52,13 @@ namespace ILCompiler
                 _ryujitOptions = [.. _ryujitOptions, new("JitGcPollLoops", "1"), new("JitOrderedVolatile", "1")];
             }
             _ryujitOptions = [.. _ryujitOptions, new("JitFatPointerMask", (_context.Target.Architecture == TargetArchitecture.Wasm32 ? 1 << 31 : 2).ToString("X"))];
+            // TODO-LLVM: tells the JIT the byte order through a run-time switch; remove once the JIT supports a target
+            // byte order that differs from the host. See issue #394.
+            // The Jit runs on a little-endian host: constants it builds from bytes must be read in target order.
+            if (!_context.Target.IsLittleEndian)
+            {
+                _ryujitOptions = [.. _ryujitOptions, new("JitBigEndian", "1")];
+            }
             JitConfigProvider.Initialize(_context.Target, jitFlags, _ryujitOptions, _jitPath);
             _config.ValidateTarget(_context.Target);
             DependencyAnalyzerBase<NodeFactory> graph = CreateDependencyGraph(factory, new ObjectNode.ObjectNodeComparer(new CompilerComparer()));
@@ -70,7 +77,7 @@ namespace ILCompiler
             {
                 TargetArchitecture.X86 => "i686",
                 TargetArchitecture.X64 => "x86_64",
-                TargetArchitecture.ARM => target.IsWindows ? "thumbv7" : "armv7",
+                TargetArchitecture.ARM => target.IsWindows ? "thumbv7" : target.IsLittleEndian ? "armv7" : "armebv7",
                 TargetArchitecture.ARM64 => target.IsApplePlatform ? "arm64" : "aarch64",
                 TargetArchitecture.RiscV64 => "riscv64",
                 TargetArchitecture.LoongArch64 => "loongarch64",
@@ -135,11 +142,24 @@ namespace ILCompiler
                 return;
             }
 
-            string layout = CorInfoImpl.JitGetDataLayout(Target, _defaultTriple);
+            ValidateDataLayout(target, CorInfoImpl.JitGetDataLayout(Target, _defaultTriple));
+        }
+
+        // Checks the data layout that LLVM reports for "Target" against the options and the ILC target.
+        internal void ValidateDataLayout(TargetDetails target, string layout)
+        {
             if (DataLayout != null && DataLayout != layout)
                 throw new ArgumentException($"Incompatible DataLayout for LLVM target '{Target}'. Expected '{layout}'.");
+            // ILC lays out data in the byte order of its target, so LLVM must compile for the same order. This rejects
+            // Windows with "armeb" (Windows ARM is little-endian only) and a "Target" option of the other byte order.
+            if (IsBigEndianDataLayout(layout) == target.IsLittleEndian)
+                throw new ArgumentException($"LLVM target '{Target}' does not match the byte order of the ILC target " +
+                    $"({(target.IsLittleEndian ? "little" : "big")}-endian).");
             DataLayout = layout;
         }
+
+        // The "E" specification selects big-endian; without it, a data layout is little-endian.
+        internal static bool IsBigEndianDataLayout(string layout) => layout.Split('-').Contains("E");
 
         internal void SetOptions(IEnumerable<KeyValuePair<string, string>> options)
         {

@@ -71,8 +71,10 @@ public:
     void InitializeFreeObject()
     {
         m_baseSize = 3 * sizeof(void *);
-        m_flags = MTFlag_HasComponentSize | MTFlag_IsArray;
-        m_componentSize = 1;
+        // TODO-LLVM: writes the component size through the flags word; remove once the GC and MethodTable layout
+        // support big-endian targets. See issue #396.
+        // NAOT-LLVM: the component size (1) is the low half of m_flags, in either byte order.
+        m_flags = MTFlag_HasComponentSize | MTFlag_IsArray | 1;
     }
 
     uint32_t GetBaseSize()
@@ -82,7 +84,10 @@ public:
 
     uint16_t RawGetComponentSize()
     {
-        return m_componentSize;
+        // TODO-LLVM: reads the component size through the flags word; remove once the GC and MethodTable layout support
+        // big-endian targets. See issue #396.
+        // NAOT-LLVM: the low half of m_flags, which is not at offset 0 on a big-endian target.
+        return (uint16_t)m_flags;
     }
 
     bool Collectible()

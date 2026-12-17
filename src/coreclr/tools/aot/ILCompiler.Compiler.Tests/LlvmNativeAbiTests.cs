@@ -148,6 +148,66 @@ namespace ILCompiler.Compiler.Tests
             Assert.Fail("Expected a variable-argument MemberRef.");
         }
 
+        // Data layouts that LLVM reports for the triples below.
+        private const string ArmebLayout = "E-m:e-p:32:32-Fi8-i64:64-v128:64:128-a:0:32-n32-S64";
+        private const string ArmLayout = "e-m:e-p:32:32-Fi8-i64:64-v128:64:128-a:0:32-n32-S64";
+        private const string WindowsArmLayout = "e-m:w-p:32:32-Fi8-i64:64-v128:64:128-a:0:32-n32-S64";
+
+        [Theory]
+        [InlineData(TargetOS.Linux, TargetAbi.NativeAot, true, "armv7-unknown-linux-gnueabihf")]
+        [InlineData(TargetOS.Linux, TargetAbi.NativeAot, false, "armebv7-unknown-linux-gnueabihf")]
+        [InlineData(TargetOS.Linux, TargetAbi.NativeAotArmel, false, "armebv7-unknown-linux-gnueabi")]
+        [InlineData(TargetOS.Windows, TargetAbi.NativeAot, true, "thumbv7-pc-windows-msvc")]
+        public void ArmTriplesFollowTheByteOrder(TargetOS os, TargetAbi abi, bool littleEndian, string triple)
+        {
+            var target = new TargetDetails(TargetArchitecture.ARM, os, abi, llvmCodegen: true) { IsLittleEndian = littleEndian };
+            Assert.Equal(triple, new LLVMCodegenConfigProvider(target).Target);
+        }
+
+        [Theory]
+        [InlineData(ArmebLayout, true)]
+        [InlineData(ArmLayout, false)]
+        [InlineData(WindowsArmLayout, false)]
+        [InlineData("m:e-E-p:32:32", true)]
+        [InlineData("p:32:32", false)]
+        public void DataLayoutByteOrder(string layout, bool bigEndian)
+        {
+            Assert.Equal(bigEndian, LLVMCodegenConfigProvider.IsBigEndianDataLayout(layout));
+        }
+
+        [Theory]
+        [InlineData(TargetOS.Linux, false, "", ArmebLayout)]
+        [InlineData(TargetOS.Linux, true, "", ArmLayout)]
+        [InlineData(TargetOS.Windows, true, "", WindowsArmLayout)]
+        public void ByteOrderMatchesTheDataLayout(TargetOS os, bool littleEndian, string targetOption, string layout)
+        {
+            LLVMCodegenConfigProvider config = CreateArmConfig(os, littleEndian, targetOption, out TargetDetails target);
+            config.ValidateDataLayout(target, layout);
+            Assert.Equal(layout, config.DataLayout);
+        }
+
+        [Theory]
+        // Windows ARM is little-endian only, so "armeb" gets a little-endian triple.
+        [InlineData(TargetOS.Windows, false, "", WindowsArmLayout)]
+        // A "Target" option of the other byte order.
+        [InlineData(TargetOS.Linux, false, "armv7-unknown-linux-gnueabihf", ArmLayout)]
+        [InlineData(TargetOS.Linux, true, "armebv7-unknown-linux-gnueabihf", ArmebLayout)]
+        public void ByteOrderMismatchIsRejected(TargetOS os, bool littleEndian, string targetOption, string layout)
+        {
+            LLVMCodegenConfigProvider config = CreateArmConfig(os, littleEndian, targetOption, out TargetDetails target);
+            System.ArgumentException ex = Assert.Throws<System.ArgumentException>(() => config.ValidateDataLayout(target, layout));
+            Assert.Contains("byte order", ex.Message);
+        }
+
+        private static LLVMCodegenConfigProvider CreateArmConfig(TargetOS os, bool littleEndian, string targetOption, out TargetDetails target)
+        {
+            target = new TargetDetails(TargetArchitecture.ARM, os, TargetAbi.NativeAot, llvmCodegen: true) { IsLittleEndian = littleEndian };
+            var config = new LLVMCodegenConfigProvider(target);
+            if (targetOption.Length != 0)
+                config.SetOptions([new KeyValuePair<string, string>("Target", targetOption)]);
+            return config;
+        }
+
         private static void Check(ModuleDesc module, System.ReadOnlySpan<byte> name, LlvmValueType expected,
                                   LlvmValueType? expectedReturn = null)
         {

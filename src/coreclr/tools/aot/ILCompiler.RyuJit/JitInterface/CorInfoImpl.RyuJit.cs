@@ -2490,12 +2490,24 @@ namespace Internal.JitInterface
                 if (valueOffset >= strDataOffset && (long)frozenStr.Data.Length * 2 >= (valueOffset - strDataOffset) + bufferSize)
                 {
                     int offset = valueOffset - strDataOffset;
-                    fixed (char* pStr = frozenStr.Data)
+                    // TODO-LLVM: string content in the target byte order; remove once ILC and the type system support
+                    // big-endian targets. See issue #395.
+                    // NAOT-LLVM: copy the characters in the byte order of the target.
+                    if (_compilation.TypeSystemContext.Target.IsLittleEndian)
                     {
-                        new Span<byte>((byte*)pStr + offset, bufferSize).CopyTo(
-                            new Span<byte>(buffer, bufferSize));
-                        return true;
+                        fixed (char* pStr = frozenStr.Data)
+                        {
+                            new Span<byte>((byte*)pStr + offset, bufferSize).CopyTo(
+                                new Span<byte>(buffer, bufferSize));
+                        }
                     }
+                    else
+                    {
+                        // NAOT-LLVM: the content is the target's memory: FrozenStringNode writes the characters in its byte order.
+                        for (int i = 0; i < bufferSize; i++)
+                            buffer[i] = (byte)(frozenStr.Data[(offset + i) / 2] >> (((offset + i) % 2 == 0) ? 8 : 0));
+                    }
+                    return true;
                 }
             }
             // TODO: handle FrozenObjectNode

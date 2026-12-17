@@ -135,7 +135,17 @@ namespace ILCompiler
             SharedGenericsMode genericsMode = SharedGenericsMode.CanonicalReferenceTypes;
 
             var simdVectorLength = instructionSetSupport.GetVectorTSimdVector();
-            var targetDetails = new TargetDetails(targetArchitecture, targetOS, targetAbi, simdVectorLength, isLlvmCodegen);
+            // TODO-LLVM: sets the byte order from the architecture token; remove once ILC and the type system support
+            // big-endian targets. See issue #395.
+            // NAOT-LLVM: "armeb" is 32-bit ARM with big-endian data, which only the LLVM code generator supports.
+            var targetDetails = new TargetDetails(targetArchitecture, targetOS, targetAbi, simdVectorLength, isLlvmCodegen)
+            {
+                IsLittleEndian = !Helpers.IsBigEndianArchitecture(Get(_command.TargetArchitecture))
+            };
+            if (!targetDetails.IsLittleEndian && !isLlvmCodegen)
+            {
+                throw new CommandLineException("Big-endian targets require the LLVM code generator.");
+            }
             CompilerTypeSystemContext typeSystemContext =
                 new CompilerTypeSystemContext(targetDetails, genericsMode, supportsReflection ? DelegateFeature.All : 0,
                     genericCycleDepthCutoff: Get(_command.MaxGenericCycleDepth),
@@ -495,7 +505,14 @@ namespace ILCompiler
 
             MetadataManagerOptions metadataOptions = default;
             if (Get(_command.Dehydrate))
+            {
+                // TODO-LLVM: rejects dehydration on big-endian targets; remove once ILC and the type system support
+                // big-endian targets. See issue #395.
+                // NAOT-LLVM: DehydratedDataNode reads relocation addends in host order.
+                if (!typeSystemContext.Target.IsLittleEndian)
+                    throw new CommandLineException("Dehydration is not supported on big-endian targets.");
                 metadataOptions |= MetadataManagerOptions.DehydrateData;
+            }
             if (Get(_command.OmitCompositeTypeHashCodes)) // NAOT-LLVM
                 metadataOptions |= MetadataManagerOptions.OmitCompositeTypeHashCodes;
 

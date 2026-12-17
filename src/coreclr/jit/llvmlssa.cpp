@@ -2484,6 +2484,21 @@ private:
             bool isFilter = m_llvm->isBlockInFilter(m_llvm->CurrentBlock());
             regNumber shadowStackArgReg = isFilter ? REG_ORIGINAL_SHADOW_STACK_ARG : REG_NA;
             unsigned lclOffset = lclBaseOffset + lclNode->GetLclOffs();
+            // TODO-LLVM: moves narrow shadow stack accesses to their low bytes; remove once the JIT supports a target
+            // byte order that differs from the host. See issue #394.
+            // Big-endian keeps the low bytes last: access small locals in their own type, narrow reads at the end.
+            if ((JitConfig.JitBigEndian() != 0) && lclNode->OperIs(GT_LCL_VAR, GT_STORE_LCL_VAR) &&
+                varTypeIsIntegral(varDsc) && varTypeIsIntegral(lclNode))
+            {
+                if (genTypeSize(lclNode) > genTypeSize(varDsc))
+                {
+                    lclNode->ChangeType(varDsc->TypeGet());
+                }
+                else
+                {
+                    lclOffset += genTypeSize(varDsc) - genTypeSize(lclNode);
+                }
+            }
             if (isFilter && (m_llvm->m_sparseVirtualUnwindFrameLclNum != BAD_VAR_NUM))
             {
                 // In the sparse model, the original shadow stack pointer is the address of the virtual uwnind frame.
