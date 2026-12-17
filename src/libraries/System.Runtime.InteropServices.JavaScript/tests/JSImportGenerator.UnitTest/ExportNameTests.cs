@@ -92,6 +92,30 @@ namespace JSImportGenerator.Unit.Tests
         }
 
         [Fact]
+        public void CollidingOverloadsAreReported()
+        {
+            // Two overloads whose parameter types have the same hash, so the same export name. Without the check,
+            // LLVM would rename one of the functions and JS would call the other one with the wrong arguments.
+            string source = """
+                using System.Runtime.InteropServices.JavaScript;
+                public partial class C
+                {
+                    [JSExport] public static void M(char a, double[] b, double? c, int d) { }
+                    [JSExport] public static void M(double a, double[] b, double[] c, double[] d) { }
+                    [JSExport] public static void M(string a) { }
+                }
+                """;
+
+            Compilation comp = TestUtils.CreateCompilation(source, allowUnsafe: true);
+            TestUtils.RunGenerators(comp, out var generatorDiags, new Microsoft.Interop.JavaScript.JSExportGenerator());
+
+            Diagnostic[] collisions = generatorDiags.Where(d => d.Id == "SYSLIB1088").ToArray();
+            Assert.Equal(2, collisions.Length);
+            Assert.All(collisions, d => Assert.Equal(DiagnosticSeverity.Error, d.Severity));
+            Assert.Equal(2, collisions.Select(d => d.Location.GetLineSpan().StartLinePosition.Line).Distinct().Count());
+        }
+
+        [Fact]
         public void NonAsciiExportsHaveTheUtf8Name()
         {
             // Latin and non-Latin letters. C# has no identifiers in the supplementary planes, so those are in the vectors only.
