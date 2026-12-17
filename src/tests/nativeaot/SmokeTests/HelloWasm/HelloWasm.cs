@@ -4797,6 +4797,12 @@ internal unsafe partial class Program
             return;
         }
 
+        if (!TestShadowTailCallsInStackTrace())
+        {
+            FailTest("TestShadowTailCallsInStackTrace failed");
+            return;
+        }
+
         if (s_usingPreciseVirtualUnwind)
         {
             if (!TestCompilerGeneratedCodeInStackTrace())
@@ -5151,6 +5157,75 @@ internal unsafe partial class Program
             throw new Exception();
         }
         catch { throw; }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static unsafe bool TestShadowTailCallsInStackTrace()
+    {
+        // A "NoInlining" method must stay in the stack trace, so it cannot drop its frame with a (shadow) tail call.
+        try
+        {
+            NoInliningTailCaller(new object());
+            PrintLine("No exception thrown from NoInliningTailCaller");
+            return false;
+        }
+        catch (Exception e)
+        {
+            string st = new StackTrace(e).ToString();
+            if (!st.Contains(nameof(ThrowIfNotNull)) || !st.Contains(nameof(NoInliningTailCaller)) ||
+                !st.Contains(nameof(TestShadowTailCallsInStackTrace)))
+            {
+                PrintLine($"Unexpected stack trace from NoInliningTailCaller:\n{st}");
+                return false;
+            }
+        }
+
+        // Other methods may leave the stack trace, but the frames before and after them must still be walkable.
+        // The call is made through a function pointer so that the caller is compiled as a separate method.
+        try
+        {
+            ((delegate*<object, void>)&TailCaller)(new object());
+            PrintLine("No exception thrown from TailCaller");
+            return false;
+        }
+        catch (Exception e)
+        {
+            string st = new StackTrace(e).ToString();
+            if (!st.Contains(nameof(ThrowIfNotNull)) || !st.Contains(nameof(TestShadowTailCallsInStackTrace)))
+            {
+                PrintLine($"Unexpected stack trace from TailCaller:\n{st}");
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void NoInliningTailCaller(object obj)
+    {
+        object local = new object();
+        GC.Collect();
+        GC.KeepAlive(local);
+        ThrowIfNotNull(obj);
+    }
+
+    private static void TailCaller(object obj)
+    {
+        object local = new object();
+        GC.Collect();
+        GC.KeepAlive(local);
+        ThrowIfNotNull(obj);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void ThrowIfNotNull(object obj)
+    {
+        if (obj != null)
+        {
+            GC.Collect(); // Scan the shadow stack with the frame of the tail caller replaced.
+            throw new Exception();
+        }
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]

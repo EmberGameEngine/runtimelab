@@ -9,6 +9,8 @@ namespace System.Runtime.JitTesting;
 
 public unsafe class LSSATests
 {
+    private static object s_object;
+
     public static void Run()
     {
         int value = 10;
@@ -34,7 +36,9 @@ public unsafe class LSSATests
         Optimized_ExplicitInit_NotExposed_MultipleDefsSimpleFlow(flag, &obj, &obj);
         Optimized_ExplicitInit_NotExposed_MultipleDefsComplexFlow(value, &obj, &obj, &obj);
         Optimized_ExplicitInit_NotExposed_DefSafePointDef(flag, &obj, &obj);
-        Optimized_ExplicitInit_NotExposed_ShadowTailCall(flag, &obj);
+        // Called via a function pointer: the method is not "NoInlining", as that would forbid its shadow tail call.
+        s_object = obj;
+        ((delegate*<bool, void>)&Optimized_ExplicitInit_NotExposed_ShadowTailCall)(flag);
         Optimized_ExplicitInit_Exposed();
         Optimized_ExplicitInit_Exposed_DeadSlotBefore(flag, &obj);
         Optimized_ExplicitInit_Exposed_DeadSlotAfter(value, &obj);
@@ -396,20 +400,14 @@ public unsafe class LSSATests
         return x;
     }
 
-    // TODO-LLVM: shadow tail calls are not made with precise virtual unwinding (https://github.com/GerardSmit/runtimelab/issues/200).
-    [MethodImpl(MethodImplOptions.NoInlining), LSSATest("BB01: STORE SS00 USR02 USR02/2", PreciseVirtualUnwindAllocation = """
-     BB01:
-       ZEROINIT SS00
-     BB02:
-       STORE SS00 USR02 USR02/2
-     BB03:
-       CLEAR SS00 USR02
-     """)]
-    private static unsafe void Optimized_ExplicitInit_NotExposed_ShadowTailCall(bool flag, object* pObj)
+    // Not "NoInlining", since the VM does not allow tail calls out of such methods with precise virtual unwinding.
+    [LSSATest("BB01: STORE SS00 USR01 USR01/2")]
+    private static unsafe void Optimized_ExplicitInit_NotExposed_ShadowTailCall(bool flag)
     {
         if (flag)
         {
-            object x = *pObj; // This will be spilled.
+            // Nothing before the spill may throw: a throw keeps the precise virtual unwind frame live.
+            object x = s_object; // This will be spilled.
             ForceILLocal(&x);
             SafePoint();
             SafePoint(x, x);
