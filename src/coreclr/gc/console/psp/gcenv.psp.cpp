@@ -8,7 +8,6 @@
 // the system cannot take them back, and a decommitted page stays accessible.
 
 #include <stdint.h>
-#include <sched.h>
 #include <stdio.h>
 #include <unistd.h>
 
@@ -71,10 +70,10 @@ void ConsolePlatformSleep(uint32_t milliseconds)
     sceKernelDelayThread((SceUInt)milliseconds * 1000);
 }
 
-// pthread-embedded sleeps for 1 ms in sched_yield, which also lets threads of a lower priority run.
+// The scheduler runs strictly by priority, and sched_yield only lets threads of the same priority run, so sleep.
 void ConsolePlatformYield(void)
 {
-    sched_yield();
+    sceKernelDelayThread(1000);
 }
 
 // The PSP has one core.
