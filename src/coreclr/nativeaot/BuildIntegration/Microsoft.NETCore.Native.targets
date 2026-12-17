@@ -761,6 +761,8 @@ The .NET Foundation licenses this file to you under the MIT license.
       <CustomLinkerArg Include="--js-library &quot;$(IlcFrameworkNativePath)pal_random.lib.js&quot;" Condition="'$(DotNetJsApi)' != 'true'" />
       <!-- NAOT-LLVM: the names of cultures, which the JS runtime of "DotNetJsApi" applications provides otherwise. -->
       <CustomLinkerArg Include="--js-library &quot;$(MSBuildThisFileDirectory.Replace('\', '/'))NaotLocale.lib.js&quot;" Condition="'$(DotNetJsApi)' != 'true'" />
+      <!-- NAOT-LLVM: the cancellation of the timers of TimerQueue.Browser.cs. -->
+      <CustomLinkerArg Include="--js-library &quot;$(MSBuildThisFileDirectory.Replace('\', '/'))NaotTimers.lib.js&quot;" />
       <CustomLinkerArg Condition="'$(WasmHtmlTemplate)' != ''" Include="--shell-file &quot;$(WasmHtmlTemplate)&quot;" />
       <CustomLinkerArg Condition="'$(ExportsFile)' != '' and '$([System.IO.File]::ReadAllText($(ExportsFile)))' != ''" Include="-s EXPORTED_FUNCTIONS=@&quot;$(ExportsFile)&quot;" />
       <CustomLinkerArg Include="-s ALLOW_MEMORY_GROWTH=1" />

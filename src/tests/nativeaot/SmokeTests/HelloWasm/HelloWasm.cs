@@ -5241,9 +5241,11 @@ internal unsafe partial class Program
 
         if (OperatingSystem.IsBrowser())
         {
-            // The names come from the "Intl" API of the JS host.
+            // The names come from the "Intl" API of the JS host, which gives the codes when it does not have them.
+            bool hostHasNames = JSInterop.InternalCalls.InvokeJSUnmarshalled(out _, "HasIntlDisplayNames", IntPtr.Zero, IntPtr.Zero, IntPtr.Zero) == 1;
+            (string englishName, string nativeName) = hostHasNames ? ("French (France)", "français (France)") : ("fr (FR)", "fr (FR)");
             CultureInfo fr = CultureInfo.GetCultureInfo("fr-FR");
-            if (fr.EnglishName != "French (France)" || fr.NativeName != "français (France)")
+            if (fr.EnglishName != englishName || fr.NativeName != nativeName)
             {
                 FailTest($"Culture names of fr-FR: '{fr.EnglishName}', '{fr.NativeName}'");
                 return;

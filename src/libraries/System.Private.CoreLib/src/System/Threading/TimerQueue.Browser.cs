@@ -48,11 +48,8 @@ namespace System.Threading
         {
             if (s_scheduledTimeoutId != 0)
             {
-                emscripten_clear_timeout(s_scheduledTimeoutId);
-
-                // "emscripten_set_timeout" holds a keepalive reference until its callback runs; "clearTimeout" does
-                // not release it.
-                emscripten_runtime_keepalive_pop();
+                // "NaotTimers.lib.js": also releases the runtime, which "emscripten_set_timeout" holds until the callback.
+                NaotTimers_ClearTimeout(s_scheduledTimeoutId);
             }
 
             s_scheduledTimeoutId = emscripten_set_timeout(&TimeoutCallback, shortestDueTimeMs, null);
@@ -61,10 +58,7 @@ namespace System.Threading
             static extern int emscripten_set_timeout(delegate* unmanaged<void*, void> cb, double msecs, void* userData);
 
             [DllImport("*")]
-            static extern void emscripten_clear_timeout(int id);
-
-            [DllImport("*")]
-            static extern void emscripten_runtime_keepalive_pop();
+            static extern void NaotTimers_ClearTimeout(int id);
         }
 #else
         // This replaces the current pending setTimeout with shorter one
