@@ -22,7 +22,9 @@ set(cxx_include "${sysroot}/include/c++/${gcc_version}")
 # VitaSDK's gcc: vita-elf-create only takes local-exec TLS, which the managed code does not use, and Vita3K
 # does not set up native TLS. VitaSDK's gcc defines __vita__, and newlib's headers depend on it. These are
 # the initial flags, rather than compile options, so that the configuration checks use them too.
-set(vita_flags "--sysroot=${sysroot} -mthumb -mcpu=cortex-a9 -mfpu=neon -mfloat-abi=hard -femulated-tls -D__vita__")
+# pthread-embedded always waits on conditions with CLOCK_REALTIME, whatever clock pthread_condattr_setclock was
+# given, so the runtime and System.Native use it for their conditions (see consolethread.h).
+set(vita_flags "--sysroot=${sysroot} -mthumb -mcpu=cortex-a9 -mfpu=neon -mfloat-abi=hard -femulated-tls -D__vita__ -DCONSOLE_COND_CLOCK=CLOCK_REALTIME")
 set(CMAKE_C_FLAGS_INIT "${vita_flags}")
 set(CMAKE_CXX_FLAGS_INIT "${vita_flags} -nostdinc++ -isystem ${cxx_include} -isystem ${cxx_include}/arm-vita-eabi")
 set(CMAKE_ASM_FLAGS_INIT "${vita_flags}")

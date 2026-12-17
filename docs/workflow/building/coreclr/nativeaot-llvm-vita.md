@@ -124,6 +124,7 @@ pthread-embedded runs the thread-specific destructors when a pthread exits, so t
 - System.Native only has what the core managed libraries need. An API that needs more fails to link.
 - Each access of managed code to a thread local of the runtime, such as the stack limits and the pending exception, calls `__emutls_get_address`.
 - `sched_yield` sleeps for 1 ms in pthread-embedded. The runtime uses it when it waits for another thread to reach a GC safe point.
+- pthread-embedded waits on conditions with `CLOCK_REALTIME` whatever clock they were given, so the runtime and System.Native use that clock for the conditions they create. Changing the system time can shorten or lengthen a timed wait.
 - There is no EventPipe and no crash dump.
 - The port has run in Vita3K, not yet on hardware.
 
