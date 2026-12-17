@@ -223,7 +223,10 @@ private:
 
             if (allocLocation != REG_NA)
             {
-                if (varDsc->IsAddressExposed() || varDsc->lvPinned)
+                // NAOT-LLVM: the precise virtual unwind frame is only observed by virtual unwinding, which is
+                // handled separately by "canEmitCallAsShadowTailCall".
+                if ((varDsc->IsAddressExposed() || varDsc->lvPinned) &&
+                    (lclNum != m_llvm->m_preciseVirtualUnwindFrameLclNum))
                 {
                     assert(allocLocation == REG_STK_CANDIDATE_UNCONDITIONAL);
                     m_llvm->m_anyAddressExposedOrPinnedShadowLocals = true;
@@ -2366,35 +2369,29 @@ private:
 
     bool CanShadowTailCall(BasicBlock* block, GenTreeCall* call DEBUGARG(const char** pReasonWhyNot = nullptr))
     {
-        if (!CanShadowTailCallInBlock(block DEBUGARG(pReasonWhyNot)))
-        {
-            return false;
-        }
-
         // We support only the simplest cases for now.
-        if (call->IsNoReturn())
+        if (!call->IsNoReturn())
         {
-            return true;
+            GenTree* nextNode = call->gtNext;
+            while ((nextNode != nullptr) && nextNode->OperIs(GT_IL_OFFSET))
+            {
+                nextNode = nextNode->gtNext;
+            }
+            if ((nextNode == nullptr) || !nextNode->OperIs(GT_RETURN))
+            {
+                DBEXEC(pReasonWhyNot != nullptr, *pReasonWhyNot = "not in a tail position");
+                return false;
+            }
         }
 
-        GenTree* nextNode = call->gtNext;
-        while ((nextNode != nullptr) && nextNode->OperIs(GT_IL_OFFSET))
-        {
-            nextNode = nextNode->gtNext;
-        }
-        if ((nextNode != nullptr) && nextNode->OperIs(GT_RETURN))
-        {
-            return true;
-        }
-
-        DBEXEC(pReasonWhyNot != nullptr, *pReasonWhyNot = "not in a tail position");
-        return false;
+        return CanShadowTailCallInBlock(block, call DEBUGARG(pReasonWhyNot));
     }
 
-    bool CanShadowTailCallInBlock(BasicBlock* block DEBUGARG(const char** pReasonWhyNot = nullptr))
+    bool CanShadowTailCallInBlock(
+        BasicBlock* block, GenTreeCall* call = nullptr DEBUGARG(const char** pReasonWhyNot = nullptr))
     {
         return m_llvm->canEmitCallAsShadowTailCall(
-            block->hasTryIndex(), m_llvm->isBlockInFilter(block) DEBUGARG(pReasonWhyNot));
+            block->hasTryIndex(), m_llvm->isBlockInFilter(block), call DEBUGARG(pReasonWhyNot));
     }
 
     bool IsGcConservative() const
@@ -3008,11 +3005,14 @@ bool Llvm::isPotentialGcSafePoint(GenTree* node) const
 // Arguments:
 //    callIsInTry    - Is the call in a protected region
 //    callIsInFilter - Is the call in a filter
+//    call           - The call, or "nullptr" for helper calls made by codegen
+//                     and the throws of nodes that may throw
 //
 // Return Value:
 //    Whether a call can be made without preserving the current shadow frame.
 //
-bool Llvm::canEmitCallAsShadowTailCall(bool callIsInTry, bool callIsInFilter DEBUGARG(const char** pReasonWhyNot)) const
+bool Llvm::canEmitCallAsShadowTailCall(
+    bool callIsInTry, bool callIsInFilter, GenTreeCall* call DEBUGARG(const char** pReasonWhyNot)) const
 {
     // We don't want to tail call anything in debug code, as it leads to a confusing debugging experience where
     // calls down the stack may modify (corrupt) shadow variables from their callers.
@@ -3030,17 +3030,45 @@ bool Llvm::canEmitCallAsShadowTailCall(bool callIsInTry, bool callIsInFilter DEB
         return false;
     }
 
-    // Tail-calling with a precise virtual unwind frame active would discard the parent frame from the stack trace.
-    // That can be OK, but we would need to ask the VM for permission via "canTailCall". Right now, we should never
-    // get here with a precise virtual unwind frame due to the above check.
-    // TODO-LLVM-StackTrace-CQ: allow shadow tail-calling with precise virtual unwinding.
-    assert(m_preciseVirtualUnwindFrameLclNum == BAD_VAR_NUM);
-
     // Both protected regions and filters induce exceptional flow that may return back to this method.
     if (callIsInTry || callIsInFilter)
     {
         DBEXEC(pReasonWhyNot != nullptr, *pReasonWhyNot = "call is in a protected region or filter handler");
         return false;
+    }
+
+    // NAOT-LLVM: the callee of a shadow tail call reuses the shadow frame, which holds the precise virtual unwind
+    // frame of this method. This method then disappears from stack traces, as with a real tail call, so we need
+    // the same permission from the VM. Throws, helper calls and calls that do not return are never tail-called, so
+    // that the method which threw (or called the helper that threw) stays in the stack trace.
+    if (m_preciseVirtualUnwindFrameLclNum != BAD_VAR_NUM)
+    {
+        // Like the VM, which does not expect tail calls from code without optimizations.
+        if (!_compiler->opts.OptimizationEnabled())
+        {
+            DBEXEC(pReasonWhyNot != nullptr, *pReasonWhyNot = "precise virtual unwind frame without opts");
+            return false;
+        }
+
+        if ((call == nullptr) || call->IsHelperCall() || call->IsNoReturn())
+        {
+            DBEXEC(pReasonWhyNot != nullptr, *pReasonWhyNot = "precise virtual unwind frame of a throw");
+            return false;
+        }
+
+        CORINFO_METHOD_HANDLE declaredCalleeHnd = nullptr;
+        CORINFO_METHOD_HANDLE exactCalleeHnd = nullptr;
+        if (call->gtCallType == CT_USER_FUNC)
+        {
+            declaredCalleeHnd = call->gtCallMethHnd;
+            exactCalleeHnd = call->IsVirtual() ? nullptr : declaredCalleeHnd;
+        }
+        if (!m_info->compCompHnd->canTailCall(m_info->compMethodHnd, declaredCalleeHnd, exactCalleeHnd,
+                                              /* fIsTailPrefix */ false))
+        {
+            DBEXEC(pReasonWhyNot != nullptr, *pReasonWhyNot = "precise virtual unwind frame kept by the VM");
+            return false;
+        }
     }
 
     return true;

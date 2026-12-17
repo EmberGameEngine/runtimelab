@@ -3926,8 +3926,9 @@ bool Llvm::canEmitHelperCallAsShadowTailCall(CorInfoHelpFunc helperFunc)
     assert(helperCallHasShadowStackArg(helperFunc));
 
     // Right now the check on whether the call is in a "tail" position is simply that it won't return.
-    if (Compiler::s_helperCallProperties.AlwaysThrow(helperFunc) && canEmitCallAsShadowTailCall(
-            getCurrentProtectedRegionIndex() != EHblkDsc::NO_ENCLOSING_INDEX, isCurrentContextInFilter()))
+    if (Compiler::s_helperCallProperties.AlwaysThrow(helperFunc) &&
+        canEmitCallAsShadowTailCall(getCurrentProtectedRegionIndex() != EHblkDsc::NO_ENCLOSING_INDEX,
+                                    isCurrentContextInFilter(), /* call */ nullptr))
     {
         return true;
     }
