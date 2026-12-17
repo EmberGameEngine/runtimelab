@@ -1,7 +1,7 @@
 <Project>
   <!-- PlatformNotSupported methods already return false for unsupported families.
        Keep the vector getter substitutions because those getters are recursive.
-       TODO-LLVM: Enable remaining SSE, AVX and AdvSimd APIs as their recursive methods gain implementations. -->
+       TODO-LLVM: Enable remaining SSE, AVX and AdvSimd APIs as their recursive methods gain implementations. See issue #318. -->
   <ItemGroup Condition="'$(Platform)' == 'x64' or '$(Platform)' == 'x86'">
     <ILLinkSubstitutionsXmls Remove="$(ILLinkSharedDirectory)ILLink.Substitutions.NoX86Intrinsics.xml" />
     <ILLinkSubstitutionsXmls Include="ILLink\ILLink.Substitutions.LlvmX86.xml" />

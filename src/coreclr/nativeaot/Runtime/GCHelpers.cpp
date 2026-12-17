@@ -41,6 +41,7 @@ GPTR_DECL(MethodTable, g_pFreeObjectEEType);
 
 GPTR_IMPL(Thread, g_pFinalizerThread);
 
+// TODO-LLVM: single-threaded WebAssembly finalizes inline instead of on a finalizer thread; remove once NativeAOT supports single-threaded finalization natively. See issue #417.
 // NAOT-LLVM: only single-threaded WebAssembly runs finalizers inline after a collection.
 #if defined(TARGET_LLVM) && !defined(FEATURE_LLVM_MANAGED_THREADS)
 void FinalizeFinalizableObjects();
@@ -168,6 +169,7 @@ EXTERN_C void QCALLTYPE RhCollect(uint32_t uGeneration, uint32_t uMode, UInt32_B
 
     pCurThread->EnablePreemptiveMode();
 
+// TODO-LLVM: single-threaded WebAssembly finalizes inline instead of on a finalizer thread; remove once NativeAOT supports single-threaded finalization natively. See issue #417.
 #if defined(TARGET_LLVM) && !defined(FEATURE_LLVM_MANAGED_THREADS)
     FinalizeFinalizableObjects();
 #endif
@@ -485,6 +487,7 @@ EXTERN_C void QCALLTYPE RhEnumerateConfigurationValues(void* configurationContex
 GCHeapHardLimitInfo g_gcHeapHardLimitInfo;
 bool g_gcHeapHardLimitInfoSpecified = false;
 
+// TODO-LLVM: native signature changed to match the managed declaration; remove once upstream declares matching signatures. See issue #420.
 // NAOT-LLVM: a QCall that returns the status, like the managed declaration. Wasm traps on the signature mismatch.
 EXTERN_C int32_t QCALLTYPE RhRefreshMemoryLimit(GCHeapHardLimitInfo heapHardLimitInfo)
 {
@@ -500,6 +503,7 @@ EXTERN_C uint64_t QCALLTYPE RhGetGenerationBudget(int generation)
     return pHeap->GetGenerationBudget(generation);
 }
 
+// TODO-LLVM: native signature changed to match the managed declaration; remove once upstream declares matching signatures. See issue #420.
 // NAOT-LLVM: returns the status, like the managed declaration. Wasm traps on the signature mismatch.
 EXTERN_C int32_t QCALLTYPE RhEnableNoGCRegionCallback(NoGCRegionCallbackFinalizerWorkItem* pCallback, int64_t totalSize)
 {

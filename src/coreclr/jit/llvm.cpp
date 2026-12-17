@@ -56,6 +56,7 @@ size_t HelperFuncInfo::GetSigArgCount(unsigned* callArgCount) const
     {
         // TODO-LLVM: it would be nice to get rid of this case once/if we integrate into
         // upstream by using distinct helpers for the two flavors of READYTORUN_DELEGATE_CTOR.
+        // See issue #33.
         assert(callArgCount != nullptr);
         return *callArgCount;
     }
@@ -75,7 +76,7 @@ var_types Compiler::GetHfaType(CORINFO_CLASS_HANDLE hClass) { return TYP_UNDEF; 
 unsigned Compiler::GetHfaCount(CORINFO_CLASS_HANDLE hClass) { return 0; }
 
 Llvm::Llvm(Compiler* compiler)
-    : m_pEECorInfo(*((void**)compiler->info.compCompHnd + 1)) // TODO-LLVM: hack. CorInfoImpl* is the first field of JitInterfaceWrapper.
+    : m_pEECorInfo(*((void**)compiler->info.compCompHnd + 1)) // TODO-LLVM: hack. CorInfoImpl* is the first field of JitInterfaceWrapper. Remove once these are JIT-EE methods. See issue #397.
     , m_context(GetSingleThreadedCompilationContext())
     , _compiler(compiler)
     , m_info(&compiler->info)
@@ -215,7 +216,7 @@ bool Llvm::helperCallMayVirtuallyUnwind(CorInfoHelpFunc helperFunc) const
 // to avoid multiple compilations disagreeing due to the implicit byref<->
 // nint conversions.
 //
-// TODO-LLVM: communicate (at least) the signature through a Jit-EE API.
+// TODO-LLVM: communicate (at least) the signature through a Jit-EE API. See issue #33.
 //
 // Arguments:
 //    helperFunc - The helper func
@@ -722,6 +723,8 @@ CORINFO_GENERIC_HANDLE Llvm::getSymbolHandleForClassToken(mdToken token)
     return CORINFO_GENERIC_HANDLE(typeSymbolHandle);
 }
 
+// TODO-LLVM: LLVM-specific EE queries go through a private callback table instead of the JIT-EE interface;
+// remove once they are JIT-EE methods. See issue #397.
 template <EEApiId Func, typename TReturn, typename... TArgs>
 TReturn CallEEApi(TArgs... args)
 {

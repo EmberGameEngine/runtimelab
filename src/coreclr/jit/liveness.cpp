@@ -2806,6 +2806,7 @@ void Compiler::fgSsaLiveness()
 //
 // The LLVM backend (re)builds SSA after lowering, which the upstream SSA
 // liveness, tied to HIR, does not support.
+// TODO-LLVM: remove once upstream SSA liveness supports LIR. See issue #401.
 //
 void Compiler::fgSsaLivenessLIR()
 {

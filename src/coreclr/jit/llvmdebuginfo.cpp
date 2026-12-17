@@ -679,6 +679,8 @@ private:
         llvm::Constant* usedValue = llvm::ConstantArray::get(usedType, {llvmFunc});
         new llvm::GlobalVariable(m_context->Module, usedType, true, llvm::GlobalValue::AppendingLinkage, usedValue, "llvm.used");
 
+        // TODO-LLVM: workaround for consumers not resolving type forward declarations; remove once LLVM emits
+        // DW_FORM_ref_addr relocations or the consumers handle them. See issue #404.
         // Now for the last step - pretend it's got a huge function pointer containing all of the types we've emitted.
         // This way, our consumers (wasmtime's DI GC) will preserve the types. This is a workaround which wouldn't be
         // needed had LLVM had a way to emit DWARF's DW_FORM_ref_addr relocations directly. Alas, we have to rely on
@@ -920,6 +922,7 @@ void Llvm::declareDebugVariables(unsigned funcIdx, DISubprogram* diFunction)
         ArrayStack<uint64_t> diExpression(_compiler->getAllocator(CMK_DebugInfo));
         if (isShadowFrameLocal(varDsc))
         {
+            // TODO-LLVM: remove once dbg.declare accepts the shadow stack directly downstream. See issue #404.
             // The obvious way to implement this (by just passing the shadow stack to dbg.declare) does not
             // work due to downstream issues. We use a workaround of spilling the shadow stack to an alloca.
             if (spilledShadowStackAddr == nullptr)

@@ -31,6 +31,8 @@
     regardless of whether ILLink itself runs.
     ============================================================
   -->
+  <!-- TODO-LLVM: works around the SDK's empty NativeCompile placeholder overriding our target; remove once the SDK lets the build integration
+       own NativeCompile for these targets. See issue #409. -->
   <!-- NAOT-LLVM: the implementation lives in a separately named target. Our targets are consumed through a
        NuGet package (without PublishAot), which means that they get imported before the SDK's own targets,
        and the SDK's empty "NativeCompile" placeholder would thus override a definition made here. -->

@@ -8,6 +8,7 @@
 // The LLVM backend (re)builds SSA after lowering. Upstream's SsaBuilder works on HIR statements, so these
 // are its LIR counterparts. In LIR, a phi is a GT_PHI node followed by the GT_STORE_LCL_VAR that defines it,
 // at the start of the block, and memory SSA is not built.
+// TODO-LLVM: this file goes away once upstream SsaBuilder supports LIR. See issue #401.
 
 #include "jitpch.h"
 #include "ssaconfig.h"

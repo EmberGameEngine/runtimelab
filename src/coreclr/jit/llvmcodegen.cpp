@@ -165,6 +165,7 @@ void Llvm::annotateFunctions()
     // nested in the same pad: legacy EH gets the "rethrow" depth wrong (an invalid module) and exnref EH crashes the
     // compiler (https://github.com/GerardSmit/runtimelab/issues/207). The pads of finally handlers call the finally
     // funclet and then rethrow, so keep funclets with protected regions out of them by not inlining these funclets.
+    // TODO-LLVM: remove once LLVM handles such pads correctly. See issue #404.
     jitstd::vector<bool> funcHasProtectedRegion(_compiler->compFuncCount(), false, _compiler->getAllocator(CMK_Codegen));
     if (m_ehModel == CORINFO_LLVM_EH_WASM)
     {
@@ -3592,7 +3593,7 @@ void Llvm::emitNullCheckForAddress(GenTree* addr, Value* addrValue DEBUGARG(GenT
     {
         // LLVM's FastISel, used for unoptimized code, is not able to generate sensible WASM unless we do
         // a comparison using an integer zero here. This workaround saves 5+% on debug code size.
-        // TODO-LLVM: remove once https://github.com/llvm/llvm-project/issues/80053 is fixed.
+        // TODO-LLVM: remove once https://github.com/llvm/llvm-project/issues/80053 is fixed. See issue #404.
         if (_compiler->opts.OptimizationDisabled())
         {
             Value* addrValueAsIntPtr = _builder.CreatePtrToInt(addrValue, getIntPtrLlvmType());
@@ -4404,6 +4405,7 @@ void Llvm::annotateHelperFunction(CorInfoHelpFunc helperFunc, Function* llvmFunc
             // TODO-LLVM-Upstream: figure out how to avoid hardcoding the knowledge of which helpers can run finalizers.
             // E. g.: remove "has side effects" from "getNewHelper" and simply have this be part of the Jit/EE contract.
             // Or have it be part of some new "get helper properties" API.
+            // TODO-LLVM: a JIT-EE helper properties query would replace this list. See issue #33.
             case CORINFO_HELP_NEWFAST:
             case CORINFO_HELP_NEWSFAST_FINALIZE:
             case CORINFO_HELP_NEWSFAST_ALIGN8_FINALIZE:

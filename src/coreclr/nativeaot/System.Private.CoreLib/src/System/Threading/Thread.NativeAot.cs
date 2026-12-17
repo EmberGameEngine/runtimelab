@@ -381,6 +381,7 @@ namespace System.Threading
                     // Wait until the new thread either dies or reports itself as started
                     while (GetThreadStateBit(ThreadState.Unstarted) && !JoinInternal(0))
                     {
+// TODO-LLVM: JSPI suspension of the main thread is hooked into the shared wait code; remove once the shared sources have a platform hook for suspendable browser waits. See issue #414.
 #if TARGET_BROWSER && FEATURE_WASM_MANAGED_THREADS
                         // NAOT-LLVM: The browser's main thread creates and loads the web worker of the thread from its
                         // event loop (WasmJspi.Browser.Threads.cs).

@@ -1,3 +1,4 @@
+# TODO-LLVM: pins wasmtime for wasi-threads; remove once the current wasmtime supports WASI threads. See issue #411.
 # NAOT-LLVM: threaded WASI (WasmEnableThreads) is a WASI preview 1 module that uses wasi-threads, which
 # wasmtime enables with "-S threads=y". Wasmtime 46 is the last release with wasi-threads (36, a long-term
 # support release, has it too); 47 removed it. Dot-source this file where a script runs threaded modules.

@@ -184,6 +184,8 @@ namespace ILCompiler
                     return mangledName;
             }
 
+            // TODO-LLVM: locking changed so that LLVM phases can name concurrently; remove once the upstream mangler is safe to use
+            // from several threads without holding a lock while it computes names. See issue #407.
             // NAOT-LLVM: compute the name outside the lock, like GetMangledMethodName does, since the methods are
             // compiled on many threads. The computation takes the lock where it needs it, and a name computed twice
             // is the same both times.
@@ -291,6 +293,7 @@ namespace ILCompiler
             {
                 // Add consistent names for all types in the module, independent on the order in which
                 // they are compiled
+                // TODO-LLVM: as above. See issue #407.
                 // NAOT-LLVM: name the types of the module outside the lock and add them under it, so that the threads
                 // compiling methods don't wait for it. Another thread may name the same module meanwhile; the names
                 // only depend on the module, so the first set added is kept.
@@ -510,6 +513,7 @@ namespace ILCompiler
                     return mangledName;
             }
 
+            // TODO-LLVM: as above. See issue #407.
             // NAOT-LLVM: compute the name outside the lock, see GetMangledTypeName.
             return ComputeUnqualifiedMangledMethodName(method);
         }
@@ -563,6 +567,7 @@ namespace ILCompiler
 
                 // Add consistent names for all methods of the type, independent on the order in which
                 // they are compiled
+                // TODO-LLVM: as above. See issue #407.
                 // NAOT-LLVM: name the methods outside the lock, see ComputeMangledTypeName.
                 var typeMethodNames = new List<KeyValuePair<MethodDesc, Utf8String>>();
                 foreach (var m in method.OwningType.GetMethods())
@@ -651,6 +656,7 @@ namespace ILCompiler
                     return mangledName;
             }
 
+            // TODO-LLVM: as above. See issue #407.
             // NAOT-LLVM: compute the name outside the lock, see GetMangledTypeName.
             return ComputeMangledFieldName(field);
         }
@@ -665,6 +671,7 @@ namespace ILCompiler
 
                 // Add consistent names for all fields of the type, independent on the order in which
                 // they are compiled
+                // TODO-LLVM: as above. See issue #407.
                 // NAOT-LLVM: name the fields outside the lock, see ComputeMangledTypeName.
                 var typeFieldNames = new List<KeyValuePair<FieldDesc, Utf8String>>();
                 Utf8StringBuilder sb = new Utf8StringBuilder();

@@ -799,6 +799,8 @@ The .NET Foundation licenses this file to you under the MIT license.
       <CustomLinkerArg Condition="'$(WasmEnableSIMD)' == 'true'" Include="-msimd128" />
     </ItemGroup>
 
+    <!-- TODO-LLVM: stubs every import in a JS library to satisfy the Emscripten link; remove once Emscripten accepts wasm imports from
+         other modules without JS library definitions. See issue #413. -->
     <!-- NAOT-LLVM: Emscripten expects every imported function to come from its own JS library, whichever module the import names, and
          fails the link for the others. The compiler writes an empty definition in a JS library for each function that is imported
          with WasmImportLinkage; the module does not use them, since it imports them from their own module. WasmImportSymbol does the
@@ -891,6 +893,7 @@ The .NET Foundation licenses this file to you under the MIT license.
     <!-- NAOT-LLVM: With LTO, the linker generates the code, so it needs the code generation options of "CompileWasmArgs" too.
          "wasm-ld" finds the bitcode by itself: "-flto" here would also make clang link the bitcode build of libc, and "-O"
          would make it run a "wasm-opt" found on the path, which breaks stack traces by renumbering the functions. -->
+    <!-- TODO-LLVM: passes each wasm-ld option separately; remove once wasm-component-ld forwards wasm-ld options as a group. See issue #413. -->
     <!-- NAOT-LLVM: "wasm-component-ld", which links components, forwards the options of "wasm-ld" only one by one. -->
     <PropertyGroup Condition="'$(IlcLlvmLto)' != ''">
       <_WasmLldArgPrefix>-Wl,</_WasmLldArgPrefix>
@@ -965,6 +968,7 @@ The .NET Foundation licenses this file to you under the MIT license.
 
     <Exec Command="$(CppLinker) @&quot;$(NativeIntermediateOutputPath)link.rsp&quot; $(EmccExtraArgs)" EnvironmentVariables="@(EmscriptenEnvVars)" Condition="'$(NativeLib)' != 'Static'" />
 
+    <!-- TODO-LLVM: strips the name section after the link; remove once Emscripten can keep names in the separate DWARF file only. See issue #413. -->
     <!-- NAOT-LLVM: Emscripten keeps the names of the functions in the module next to its DWARF going to a file of its own, but a download should not carry them.
          A module that keeps its relocations for "OptimizeWasmModule" loses its names there. -->
     <Exec Command="&quot;$(_NativeWasmSdkBinPath)llvm-objcopy&quot; --remove-section=name &quot;$([System.IO.Path]::ChangeExtension('$(NativeBinary)', '.wasm'))&quot;"
