@@ -130,8 +130,9 @@ jobs:
         run: ./eng/pipelines/runtimelab/find-build-outputs.sh
 
       # The native job is expensive. Pull requests run it only when they change what it builds or tests: files with
-      # "llvm" in their path, the C++ runtime, the build integration, the applications of the package tests, the test
-      # scripts or the job itself. Files of WASM-only code and of the browser-only tests don't count. Pushes always run it.
+      # "llvm" in their path, the C++ runtime, the NativeAOT CoreLib, the build integration, the NativeAOT tests, the
+      # applications of the package tests, the test scripts or the job itself. Files of WASM-only code and of the
+      # browser-only tests don't count. Pushes always run it.
       - id: native
         env:
           GH_TOKEN: ${{ github.token }}
@@ -139,7 +140,7 @@ jobs:
           native=true
           if [ "${{ github.event_name }}" = pull_request ]; then
             files=$(gh api --paginate "repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/files" --jq '.[].filename')
-            native_paths='llvm|^src/coreclr/nativeaot/(Runtime|BuildIntegration)/|^eng/pipelines/runtimelab/(test-(native|packages)\.ps1$|smoke-test|runtime-async-test)|^\.github/workflows/nativeaot-llvm\.yml$'
+            native_paths='llvm|^src/coreclr/nativeaot/(Runtime|BuildIntegration|System\.Private\.CoreLib)/|^src/tests/nativeaot/|^eng/pipelines/runtimelab/(test-(native|packages)\.ps1$|smoke-test|runtime-async-test)|^\.github/workflows/nativeaot-llvm\.yml$'
             wasm_paths='wasm|wasi|browser|jspi|dotnetjs|/smoke-test-(blazor|js|jspi|workers)/'
             native_files=$(grep -iE "$native_paths" <<< "$files" | grep -viE "$wasm_paths" || true)
             if [ -z "$native_files" ]; then

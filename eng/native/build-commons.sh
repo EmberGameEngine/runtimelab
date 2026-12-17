@@ -28,6 +28,7 @@ check_prereqs()
 {
     echo "Checking prerequisites..."
 
+    # NAOT-LLVM: wasm targets don't use pkg-config/OpenSSL, even with -hostos osx for the cross components.
     if [[ "$__HostOS" == "osx" && "$__TargetArch" != "wasm" ]]; then
         # Check presence of pkg-config on the path
         command -v pkg-config 2>/dev/null || { echo >&2 "Please install pkg-config before running this script, see https://github.com/dotnet/runtime/blob/main/docs/workflow/requirements/macos-requirements.md"; exit 1; }
