@@ -2,7 +2,7 @@
 
 The PSP has one Allegrex core (MIPS II with Allegrex extensions and a single-precision FPU) and 24 MB of memory for applications, 52 MB on the later models when `PARAM.SFO` sets `MEMSIZE`. ILC compiles the managed code as it would for linux-arm. clang then compiles the bitcode for o32 MIPS, and pspdev links it with the PSP runtime into an `EBOOT.PBP`.
 
-The runtime is the one of [Horizon](nativeaot-llvm-horizon.md): the workstation GC without concurrent collections, the portable helpers and emulated exception handling, on the console OS layer (`src/coreclr/gc/console`, the console parts of `PalUnix.cpp` and `src/native/libs/System.Native/console`). The managed libraries are the linux-arm ones, built with the LLVM flavor.
+The runtime is the one of [Horizon](nativeaot-llvm-horizon.md): the workstation GC without concurrent collections, the portable helpers and emulated exception handling, on the shared console OS layer (`src/coreclr/gc/console`, `src/coreclr/nativeaot/Runtime/console`, `src/native/minipal/console` and `src/native/libs/System.Native/console`). What is specific to the PSP is in the `psp` directories of those: the memory window and the thread functions (`gc/console/psp/gcenv.psp.cpp`), the stack bounds (`Runtime/console/psp/PalPsp.cpp`) and the thread id (`minipal/console/psp/thread.c`). The CMake toolchain file is `eng/native/console/psp.toolchain.cmake`. The managed libraries are the linux-arm ones, built with the LLVM flavor.
 
 ## ARM code on MIPS
 
@@ -20,25 +20,27 @@ pspdev compiles its libraries with gcc for Sony's EABI, which clang does not sup
 
 | Path | Contents |
 | --- | --- |
-| `bin/psp-o32-clang`, `bin/psp-o32-clang++` | clang with the PSP flags: `--target=mipsel-unknown-elf -mcpu=mips2 -mabi=32 -msingle-float -mfp32 -mno-abicalls -fno-pic -G0 -femulated-tls`. It assembles with pspdev's `psp-as`, which knows the Allegrex and VFPU instructions. |
+| `bin/psp-o32-clang`, `bin/psp-o32-clang++` | clang with the PSP flags: `--target=mipsel-unknown-elf -mcpu=mips2 -mabi=32 -msingle-float -mfp32 -mno-abicalls -fno-pic -G0 -femulated-tls` and the `ExpandI64Shifts` plugin. It assembles with pspdev's `psp-as`, which knows the Allegrex and VFPU instructions. |
 | `bin/psp-o32-link` | Links with pspdev's `psp-gcc` and the o32 libraries. |
 | `bin/psp-prxgen` | pspdev's `psp-prxgen`, fixed to copy `.init_array` into the module. |
-| `psp/lib`, `psp/sdk` | The o32 libraries, headers, linker scripts and startup files. 64-bit atomics come from its libatomic, which masks interrupts. |
+| `lib/ExpandI64Shifts.so` (`.dylib` on macOS) | The pass plugin. |
+| `psp/lib`, `psp/sdk` | The o32 libraries, headers, linker scripts and startup files. 64-bit atomics come from its libatomic, which masks interrupts (`src/native/minipal/console/irqatomic.h`). |
+| `psp/sdk/include/psp-o32-callback.h` | `PSP_O32_CALLBACK_<Type>(adapter, handler)`, which declares `adapter` with the type of a firmware callback and defines it as an EABI to o32 adapter around the o32 function `handler`. |
 
-`eng/consoles/psp/build-o32-sysroot.sh` builds it from the commits of newlib, pthread-embedded and pspsdk that pspdev builds, and the compiler-rt builtins of LLVM. It needs pspdev (`PSPDEV`), clang, git, curl and perl, and builds autoconf and automake if they are not on the `PATH`:
+`eng/consoles/psp/build-o32-sysroot.sh` builds it from the commits of newlib, pthread-embedded and pspsdk that pspdev builds, and the compiler-rt builtins of LLVM. It needs pspdev (`PSPDEV`), clang with `llvm-config` and the LLVM headers (for the plugin), git, curl and perl, and builds autoconf and automake if they are not on the `PATH`. It checks the SHA-256 hashes of their tarballs before it builds them.
 
 ```bash
 PSPDEV=/path/to/pspdev ./eng/consoles/psp/build-o32-sysroot.sh /path/to/psp-o32
 ```
 
-The sources go to `PSP_O32_SRC`, or else to `build/src` in the sysroot. Name steps after the directory to run only those, for example `shims crt`.
+The sources go to `PSP_O32_SRC`, or else to `build/src` in the sysroot. Name steps after the directory to run only those, for example `shims crt`. The steps are `fetch host plugin wrappers selftest newlib pthread pspsdk shims crt builtins atomic support specs`. The build takes about 5 minutes on 16 cores.
 
 ## Prerequisites
 
 - pspdev, for its binutils, the libstdc++ headers and the packaging tools. Set `PSPDEV` to its installation.
 - The o32 sysroot. Set `PSP_O32` to it.
-- clang and the LLVM tools, as for [Horizon](nativeaot-llvm-horizon.md#prerequisites), with the headers and `llvm-config` for the pass plugin. The script takes them from `LLVM_BIN`, or else from the `PATH`.
-- cmake and ninja.
+- clang and the LLVM tools, as for [Horizon](nativeaot-llvm-horizon.md#prerequisites), with the headers and `llvm-config` for the pass plugin. The scripts take them from `LLVM_BIN`, or else from the `PATH`.
+- cmake, ninja and python3.
 - An ILC with the LLVM backend for the build machine.
 
 ## Build the SDK
@@ -49,9 +51,17 @@ Run the following from the repository root.
 PSPDEV=/path/to/pspdev PSP_O32=/path/to/psp-o32 ./eng/consoles/build-console-sdk.sh psp
 ```
 
-The script builds the pass plugin into the SDK and the runtime into `artifacts/obj/coreclr/psp.arm.Release`, installs the runtime, and copies the linux-arm managed libraries next to it, as for Horizon. `MANAGED_ARTIFACTS` and `JOBS` work as for Horizon, and System.Security.Cryptography comes from the browser build as there. It stops if `artifacts/obj/coreclr/psp.arm.Release` was configured without the plugin, since CMake keeps the compiler flags of the first configuration; delete that directory then.
+The script sources `eng/consoles/psp/env.sh`, which checks `PSPDEV` and `PSP_O32`. It builds the runtime into `artifacts/obj/coreclr/psp.arm.Release` and installs it, then copies the linux-arm managed libraries and the pass plugin next to it, as for Horizon. It stops if the managed libraries are missing or older than the runtime's offsets (`AsmOffsets.cs`), and prints the commands that build them. They need the offsets of the PSP runtime, and `NativeAotLlvmAsmOffsets` points System.Private.CoreLib at that file, so that the offsets of a regular linux-arm build are not touched. On a clean checkout, run the printed commands, which look like this, then run the script again:
 
-The PSP runtime has the same offsets as the Horizon one, so both SDKs take the same managed libraries. Build them as for Horizon, with the offsets of this runtime. Their frozen object heap, which holds the `Type` objects that are created at run time, takes small blocks from the native heap (dotnet/runtime#135956). A frozen object heap that reserves 4 MB at a time does not fit in the memory block of the PSP: `GetType()` throws `OutOfMemoryException` for many types, and so does the formatting of exceptions.
+```bash
+./build.sh clr.nativeaotlibs -a arm -os linux -c Release /p:NativeAotLlvm=true /p:NativeAotLlvmAsmOffsets=$PWD/artifacts/obj/coreclr/psp.arm.Release/nativeaot/Runtime/Llvm/AsmOffsets.cs
+./build.sh libs.sfx -a arm -os linux -c Release /p:NativeAotLlvm=true /p:NativeAotLlvmAsmOffsets=$PWD/artifacts/obj/coreclr/psp.arm.Release/nativeaot/Runtime/Llvm/AsmOffsets.cs
+./eng/consoles/build-console-sdk.sh psp
+```
+
+`MANAGED_ARTIFACTS` and `JOBS` work as for Horizon, and System.Security.Cryptography comes from the browser build as there. The PSP runtime has the same offsets as the Horizon one, so both SDKs can take the same managed libraries, but the script checks them against the offsets of the runtime that it builds, so build them for the console that you build the SDK of. Their frozen object heap, which holds the `Type` objects that are created at run time, takes small blocks from the native heap. A frozen object heap that reserves 4 MB at a time does not fit in the memory block of the PSP: `GetType()` throws `OutOfMemoryException` for many types, and so does the formatting of exceptions.
+
+`./eng/consoles/build-console-sdk.sh psp --runtime-only` stops after the runtime is installed, without the managed libraries. The build-only CI job (`.github/workflows/nativeaot-llvm-consoles.yml`) runs that in the `pspdev/pspdev` container. That image does not have clang or the o32 sysroot, so the job runs `eng/consoles/psp/ci-setup.sh` instead of the default setup: it installs clang and the tools with `apk` and builds the sysroot into a directory that the job caches, keyed on the hash of `eng/consoles/psp` and `irqatomic.h`. The job only builds; nothing runs on a PSP or in PPSSPP.
 
 ## SDK layout
 
@@ -59,7 +69,7 @@ Everything is in `artifacts/bin/coreclr/psp.arm.Release/aotsdk`.
 
 | Path | Contents |
 | --- | --- |
-| `ExpandI64Shifts.dylib` (`.so` on Linux) | The pass plugin for clang that the managed code must be compiled with. It runs in the clang of `LLVM_BIN`. |
+| `ExpandI64Shifts.so` (`.dylib` on macOS) | The pass plugin for clang that the managed code must be compiled with. It runs in the clang of `LLVM_BIN`. |
 | `libRuntime.Llvm.a` | The runtime and the workstation GC. |
 | `libEmulatedExceptionHandling.a` | Exception dispatch for `LlvmExceptionHandlingModel=emulated`. |
 | `libstandalonegc-disabled.Llvm.a` | Turns off loading a standalone GC. |
@@ -71,11 +81,11 @@ Everything is in `artifacts/bin/coreclr/psp.arm.Release/aotsdk`.
 
 ## Compile and link an application
 
-Pass ILC the same arguments as for [Horizon](nativeaot-llvm-horizon.md#compile-and-link-an-application), with the ARMv7 target (`--codegenopt:Target=armv7-unknown-linux-gnueabihf`). Compile each bitcode module that ILC writes with the pass plugin of the SDK:
+Pass ILC the same arguments as for [Horizon](nativeaot-llvm-horizon.md#compile-and-link-an-application), with the ARMv7 target (`--codegenopt:Target=armv7-unknown-linux-gnueabihf`). Compile each bitcode module that ILC writes into its own directory, here `managed/`, so that the link below does not pick up the host's objects twice, with the pass plugin of the SDK:
 
 ```bash
 $PSP_O32/bin/psp-o32-clang -fintegrated-as -O2 -ffunction-sections -fdata-sections -Wno-override-module \
-  -fpass-plugin=$SDK/ExpandI64Shifts.dylib -c module.bc -o module.o
+  -fpass-plugin=$SDK/ExpandI64Shifts.so -c module.bc -o managed/module.o
 ```
 
 Managed code needs no Allegrex instructions, and goes through LLVM's assembler: LLVM writes names such as `Array_1<UInt8>` unquoted in the `.ent` directives of MIPS assembly, which `psp-as` rejects.
@@ -84,7 +94,7 @@ Link with the sysroot, then make the module and the `EBOOT.PBP` with pspdev's to
 
 ```bash
 $PSP_O32/bin/psp-o32-link -specs=$PSP_O32/psp/lib/o32-prx.specs -Wl,-q,-T$PSP_O32/psp/sdk/lib/linkfile.prx \
-  -Wl,-zmax-page-size=128 -Wl,--gc-sections -o app.elf host.o *.o \
+  -Wl,-zmax-page-size=128 -Wl,--gc-sections -o app.elf host.o managed/*.o \
   $SDK/libbootstrapperdll.Llvm.o $SDK/libRuntime.Llvm.a $SDK/libEmulatedExceptionHandling.a \
   $SDK/libstandalonegc-disabled.Llvm.a $SDK/libSystem.Native.a $SDK/libaotminipal.a \
   $PSP_O32/psp/sdk/lib/prxexports.o -lm
@@ -109,13 +119,13 @@ The host is a regular pspsdk application that calls the managed exports.
 
 ## Memory
 
-The PSP has no MMU, so the runtime manages its block like the window of Horizon, without mapping: reserving and committing mark pages in a bitmap, committing also zeroes them, and the whole block is memory taken from startup. The default GC segments of a 32-bit target (16 MB each for small, large and pinned objects) would not fit, so the PSP GC starts with a 2 MB segment for small objects and 1 MB segments for large and pinned ones, 4 MB in all, and grows by 2 MB segments. `GCSegmentSize` (2 MB or more) still overrides them; large and pinned objects get segments of half its size. A hard limit (`GCHeapHardLimit`) sizes each segment to at least 4 MB, so on the PSP the size of the block is the limit instead.
+The PSP has no MMU, so the runtime manages its block like the window of Horizon, without mapping: reserving and committing mark pages in a bitmap, committing also zeroes them, and the whole block is memory taken from startup. Decommitted pages stay accessible. The default GC segments of a 32-bit target (16 MB each for small, large and pinned objects) would not fit, so the PSP GC starts with a 2 MB segment for small objects and 1 MB segments for large and pinned ones, 4 MB in all, and grows by 2 MB segments. `GCSegmentSize` (2 MB or more) still overrides them; large and pinned objects get segments of half its size. A hard limit (`GCHeapHardLimit`) sizes each segment to at least 4 MB, so on the PSP the size of the block is the limit instead. The toolchain file turns the small segments on (`NAOT_CONSOLE_SMALL_GC_SEGMENTS`).
 
 A small application runs in a 5 MB block. In the default configuration it is about 3 MB of code and data (2.1 MB of managed code, 0.36 MB of runtime), 4 MB of newlib heap, the 8 MB block and two 256 KB stacks, which leaves 8.5 MB of the 24 MB free.
 
 ## Threads
 
-The PSP has one core, which sees its own memory accesses in order. Another thread can only observe them after a context switch, so the process-wide memory barrier only orders the accesses of the current thread (`sync`). The scheduler does not share time between threads of the same priority: a thread runs until it blocks or a thread of higher priority wakes. The runtime and the GC yield with `sched_yield`, which sleeps for 1 ms in pthread-embedded, when they wait for another thread.
+The PSP has one core, which sees its own memory accesses in order. Another thread can only observe them after a context switch, so the process-wide memory barrier only orders the accesses of the current thread (`sync`). The scheduler does not share time between threads of the same priority: a thread runs until it blocks or a thread of higher priority wakes. The runtime and the GC therefore sleep for 1 ms (`sceKernelDelayThread`) when they yield while they wait for another thread, so that threads of a lower priority run too. pthread-embedded takes the deadlines of condition variables on `CLOCK_REALTIME` whatever clock the condition has, so the toolchain file defines `CONSOLE_COND_CLOCK` as `CLOCK_REALTIME` for the runtime and System.Native.
 
 ## Limitations
 
@@ -125,8 +135,28 @@ The PSP has one core, which sees its own memory accesses in order. Another threa
 - The FPU is single precision. `double` arithmetic runs in software.
 - System.Native only has what the core managed libraries need. An API that needs more fails to link.
 - There is no EventPipe and no crash dump.
-- The port has run in PPSSPP, not yet on hardware.
+- The port has run in PPSSPP, not yet on hardware. The changes since then (the shared console layer, the sysroot with the plugin) have only been built, not run.
 
 ## Run in PPSSPP
 
 PPSSPP runs an `EBOOT.PBP` directly. Its log shows what the application writes to the standard streams as `[Printf]` lines. Choose the PSP-1000 model to test within 24 MB.
+
+## Smoke test
+
+`src/tests/nativeaot/Console/Psp/PspSmoke.cs` is a plain C# file without a project, so that it builds with the SDK like any other application. It tests what a wrong PSP port gets wrong:
+
+| Test | What it checks |
+| --- | --- |
+| `FloatFormatting` | `float`, `double`, `Half` and `decimal` formatting and parsing, among them `1.5f.ToString()` being `1.5`, which the missing shift plugin breaks. |
+| `Shifts` | 64-bit shifts by amounts around 32 and 64, and `x << LeadingZeroCount(x)`. |
+| `Interlocked64` | `Interlocked` operations on `long` across 2^32, from one thread and from four threads that add concurrently, which would lose updates if the atomics were not atomic. |
+| `ThreadsThenGC` | Threads that allocate and return, then collections: a thread that returns must be detached, or the GC reads a thread that is gone. |
+| `GCInWindow` | Garbage that fills the 8 MB window many times over while a smaller set stays alive, a large object, and an allocation larger than the window that must throw `OutOfMemoryException`, after which the heap still works. |
+
+The test cannot run in CI: it needs PPSSPP or a PSP. To run it:
+
+1. Compile the file with ILC and the SDK, with the arguments above and `--export-unmanaged-entrypoints`. `Program.Run` is exported as `psp_smoke_run`.
+2. Compile the bitcode into `managed/` and link it with a host, as above.
+3. Let the host initialize the runtime as for any application, with 256 KB stacks, then call `psp_smoke_run` from the main thread. It returns the number of tests that failed, so 0 means success. Each test prints `PASS` or `FAIL` and the reason with `Console.WriteLine`, which PPSSPP shows as `[Printf]` lines in its log.
+
+`Program.Main` runs the same tests, so the file also builds and runs as a regular .NET program on a development machine. That checks the tests, not the port.
