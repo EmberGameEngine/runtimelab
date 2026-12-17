@@ -11,6 +11,10 @@ Each platform has a document that says how to build its SDK:
 
 This document is about what they share.
 
+## Downloads
+
+A release has the SDK of each platform as `nativeaot-llvm-sdk-<os>-<version>.tar.gz`, with the runtime and the managed libraries. Use it with the compiler (ILC) of the packages of the same release, and follow "Compile and link an application" in the platform's document. The platform's own toolchain (devkitPro, VitaSDK or pspdev) is still needed, and the PSP also needs the [o32 sysroot](nativeaot-llvm-psp.md), which has the `ExpandI64Shifts` pass plugin.
+
 ## Layout
 
 The family is `TARGET_EMBEDDED` and a folder `embedded` in each component, in the way of `wasm`. What is specific to one platform is in a subfolder named after its OS (`horizon`, `psp`, `vita`, `wii`), which the build picks with `CLR_CMAKE_TARGET_OS`.
