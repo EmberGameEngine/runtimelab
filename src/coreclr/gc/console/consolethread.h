@@ -27,7 +27,8 @@ extern "C"
 
 // Called first on a thread that the runtime or System.Native created, with the size of the stack that it asked
 // for. A console that cannot ask its system for the bounds of a stack (PalConsoleGetStackBounds) records the size
-// here, since only the creator of the thread knows it. Implemented per console, see PalConsole.h.
+// here, since only the creator of the thread knows it. Optional per console: PalConsole.cpp has an empty default
+// for the consoles whose system knows the stacks of its threads.
 void PalConsoleThreadStarted(size_t stackSize);
 
 // Detaches the current thread from the runtime, if it was attached. The consoles do not run the destructors of

@@ -58,3 +58,14 @@ int32_t PalConsoleGetModuleFileName(const char** moduleName)
     *moduleName = consoleModuleName;
     return (int32_t)strlen(consoleModuleName);
 }
+
+// The defaults of the optional per-console hooks, for the consoles whose system knows the stacks of its threads and
+// frees their thread-locals. A console that needs them defines them in console/<os>.
+__attribute__((weak)) void PalConsoleThreadStarted(size_t stackSize)
+{
+    (void)stackSize;
+}
+
+__attribute__((weak)) void PalConsoleThreadExit()
+{
+}
