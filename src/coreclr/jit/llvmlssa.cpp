@@ -707,7 +707,7 @@ private:
             else if (defNode->IsPhiDefn())
             {
                 defBlockRange.InsertBefore(
-                    defBlockRange.FirstNonPhiOrCatchArgNode(), value, store);
+                    FirstNonPhiOrCatchArgNode(defBlockRange), value, store);
             }
             else
             {

@@ -709,7 +709,7 @@ void Llvm::lowerRethrow(GenTreeCall* callNode)
     // By IR invariants, CATCH_ARG must either be the first node in a handler, or not present at all.
     BasicBlock* catchArgBlock = ehDsc->ebdHndBeg;
     LIR::Range& catchArgRange = LIR::AsRange(catchArgBlock);
-    GenTree* nonPhiNode = catchArgRange.FirstNonPhiNode();
+    GenTree* nonPhiNode = FirstNonPhiNode(catchArgRange);
     GenTree* catchArgNode;
     if ((nonPhiNode == nullptr) || !nonPhiNode->OperIs(GT_CATCH_ARG))
     {
@@ -1844,8 +1844,6 @@ void Llvm::initializePreciseVirtualUnwindFrame(const uint8_t* gcMap)
 
 bool Llvm::addVirtualUnwindFrameForExceptionHandling()
 {
-    // TODO-LLVM: make a distinct flag; using this alias avoids conflicts.
-    static const BasicBlockFlags BBF_MAY_THROW = BBF_HAS_CALL;
     static const unsigned UNWIND_INDEX_GROUP_NONE = -1;
 
     // Build the mapping of EH table indices to unwind indices.
@@ -1857,16 +1855,15 @@ bool Llvm::addVirtualUnwindFrameForExceptionHandling()
     }
 
     // Compute which blocks may throw and thus need an up-to-date unwind index.
+    BitVecTraits blockTraits(_compiler->fgBBNumMax + 1, _compiler);
+    BitVec blocksThatMayThrow = BitVecOps::MakeEmpty(&blockTraits);
     for (BasicBlock* block : _compiler->Blocks())
     {
-        // BBF_MAY_THROW overlaps with BBF_HAS_CALL.
-        block->RemoveFlags(BBF_MAY_THROW);
-
         for (GenTree* node : LIR::AsRange(block))
         {
             if (mayPhysicallyThrow(node))
             {
-                block->SetFlags(BBF_MAY_THROW);
+                BitVecOps::AddElemD(&blockTraits, blocksThatMayThrow, block->bbNum);
                 break;
             }
         }
@@ -1888,15 +1885,19 @@ bool Llvm::addVirtualUnwindFrameForExceptionHandling()
         Llvm* m_llvm;
         Compiler* m_compiler;
         ArrayStack<unsigned>* m_indexMap;
+        BitVecTraits* m_blockTraits;
+        BitVec m_blocksThatMayThrow;
         ArrayStack<UnwindIndexGroup> m_groups;
         ArrayStack<IndexDef> m_definedIndices;
         unsigned m_initialIndexValue = UNWIND_INDEX_NOT_IN_TRY;
 
     public:
-        Inserter(Llvm* llvm, ArrayStack<unsigned>* indexMap)
+        Inserter(Llvm* llvm, ArrayStack<unsigned>* indexMap, BitVecTraits* blockTraits, BitVec blocksThatMayThrow)
             : m_llvm(llvm)
             , m_compiler(llvm->_compiler)
             , m_indexMap(indexMap)
+            , m_blockTraits(blockTraits)
+            , m_blocksThatMayThrow(blocksThatMayThrow)
             , m_groups(m_compiler->getAllocator(CMK_Codegen))
             , m_definedIndices(m_compiler->getAllocator(CMK_Codegen))
         {
@@ -1911,7 +1912,8 @@ bool Llvm::addVirtualUnwindFrameForExceptionHandling()
         {
             // Exceptions thrown in filters do not unwind to their enclosing protected region and are
             // instead always caught by the dispatcher. Thus, filter blocks do not need the unwind index.
-            return block->HasFlag(BBF_MAY_THROW) && !m_llvm->isBlockInFilter(block);
+            return BitVecOps::IsMember(m_blockTraits, m_blocksThatMayThrow, block->bbNum) &&
+                   !m_llvm->isBlockInFilter(block);
         }
 
         unsigned GetUnwindIndexForBlock(BasicBlock* block)
@@ -2029,7 +2031,7 @@ bool Llvm::addVirtualUnwindFrameForExceptionHandling()
 
                 // No need to lower these nodes at this point in time.
                 LIR::Range& blockRange = LIR::AsRange(def.Block);
-                GenTree* insertionPoint = blockRange.FirstNonPhiOrCatchArgNode();
+                GenTree* insertionPoint = FirstNonPhiOrCatchArgNode(blockRange);
                 blockRange.InsertBefore(insertionPoint, indexValueNode);
                 blockRange.InsertBefore(insertionPoint, indexValueStore);
             }
@@ -2294,7 +2296,7 @@ bool Llvm::addVirtualUnwindFrameForExceptionHandling()
 #endif // DEBUG
     };
 
-    Inserter inserter(this, indexMap);
+    Inserter inserter(this, indexMap, &blockTraits, blocksThatMayThrow);
 
     // We will use the more precise algorithm when optimizing.
     if (_compiler->m_domTree != nullptr)

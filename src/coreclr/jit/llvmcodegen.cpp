@@ -3217,7 +3217,7 @@ void Llvm::buildCatchArg(GenTree* catchArg)
 {
     BasicBlock* block = CurrentBlock();
     assert(catchArg->OperIs(GT_CATCH_ARG) && handlerGetsXcptnObj(block->GetCatchType()));
-    assert(catchArg == LIR::AsRange(block).FirstNonPhiNode());
+    assert(catchArg == FirstNonPhiNode(LIR::AsRange(block)));
 
     Value* catchArgValue;
     if (isBlockInFilter(block))
