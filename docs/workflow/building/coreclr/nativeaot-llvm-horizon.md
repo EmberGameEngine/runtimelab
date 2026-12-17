@@ -2,7 +2,7 @@
 
 Horizon is the OS of the Nintendo 3DS: an ARM11 MPCore (ARMv6K, VFPv2) with 64 MB of application memory. ILC compiles the managed code as it would for linux-arm. clang then compiles the bitcode for bare ARM, and devkitARM links it with the Horizon runtime and libctru into a homebrew `.3dsx`.
 
-The runtime uses the workstation GC without concurrent collections, the portable helpers and emulated exception handling. Its OS layer sits on newlib and libctru. The managed libraries are the linux-arm ones, built with the LLVM flavor.
+The runtime uses the workstation GC without concurrent collections, the portable helpers and emulated exception handling. Its OS layer sits on newlib and libctru, in the shared [console layer](nativeaot-llvm-consoles.md). The managed libraries are the linux-arm ones, built with the LLVM flavor.
 
 ## Prerequisites
 
