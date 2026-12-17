@@ -233,6 +233,8 @@ else
         Test-Application "smoke-test-jspi" "SmokeTestJspi" "run-in-browser.mjs"
         # The JS interop, with the application started by the JS runtime of the packages.
         Test-Application "smoke-test-js" "JsSmokeTest" "main.mjs"
+        # The same, with blocking waits in Main that return to the event loop through JSPI.
+        Test-Application "smoke-test-js-jspi" "JsSmokeTestJspi" "main.mjs"
         # A request handler on Cloudflare Workers, in workerd ("npm install workerd"), when it is found.
         if ($env:WORKERD -or (Get-Command workerd -ErrorAction SilentlyContinue))
         {

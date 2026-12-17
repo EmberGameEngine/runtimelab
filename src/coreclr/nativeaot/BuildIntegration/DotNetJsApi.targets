@@ -135,6 +135,10 @@
            it to "TextDecoder", which does not accept a resizable buffer. -->
       <_DotNetJsLinkerFlag Include="-s GROWABLE_ARRAYBUFFERS=0" />
       <_DotNetJsLinkerFlag Include="-s WASM_BIGINT=1" /><!-- The JS runtime marshals 64 bit integers as BigInt -->
+      <!-- NAOT-LLVM: With JSPI, only the entry point of the application is promising: Main and the waits in it can suspend.
+           Every other export, such as the JSExports and the callbacks of the JS runtime, stays synchronous, as the JS runtime
+           calls them as such. The loader awaits the entry point ("runMain"). -->
+      <_DotNetJsLinkerFlag Include="-s JSPI_EXPORTS=BrowserHost_ExecuteAssembly" Condition="'$(WasmEnableJspi)' == 'true'" />
       <_DotNetJsLinkerFlag Include="-lexports.js" />
       <_DotNetJsLinkerFlag Include="--emit-symbol-map" Condition="'$(WasmEmitSymbolMap)' == 'true'" />
 

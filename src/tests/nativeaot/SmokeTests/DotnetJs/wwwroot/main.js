@@ -3,9 +3,14 @@
 
 import { dotnet, exit } from './dotnet.js'
 
-const { runMain, setModuleImports, getAssemblyExports } = await dotnet
-    .withMainAssembly("DotnetJs.App")
-    .create();
+// The JSPI variant of the test deploys a module that runs NodeJS with the flag for JSPI, when it needs it.
+if (typeof process === 'object') {
+    await import('./jspi-node.js').catch(() => { });
+}
+
+// The main assembly is named by the boot config ("DotnetJs.App", or "DotnetJs.Jspi.App" with JSPI).
+const { runMain, setModuleImports, getAssemblyExports, getConfig } = await dotnet.create();
+const mainAssembly = getConfig().mainAssemblyName;
 
 let calls = 0;
 setModuleImports('main.js', {
@@ -16,9 +21,9 @@ setModuleImports('main.js', {
     }
 });
 
-let result = await runMain("DotnetJs.App", ["A", "B", "C"]);
+let result = await runMain(mainAssembly, ["A", "B", "C"]);
 
-const exports = await getAssemblyExports("DotnetJs.App.dll");
+const exports = await getAssemblyExports(`${mainAssembly}.dll`);
 
 const square = exports.DotnetJs.App.Program.Interop.Square(5);
 if (square != 25) {

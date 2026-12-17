@@ -26,6 +26,13 @@ partial class Program
         if (mathResult != 7)
             return 12;
 
+#if WASM_JSPI
+        // With JSPI, the blocking waits in Main return to the event loop, which the entry point (a promise) allows.
+        Task.Delay(20).Wait();
+        if (Task.Run(() => 6 * 7).Result != 42)
+            return 27;
+#endif
+
         return 100;
     }
 
