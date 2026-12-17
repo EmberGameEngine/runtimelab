@@ -129,11 +129,11 @@ if [[ "$host_arch" == "wasm" ]]; then
     fi
 fi
 
-# NAOT-LLVM: the consoles are built with clang against the sysroot of their SDK: devkitPro for Horizon
-# (Nintendo 3DS).
+# NAOT-LLVM: the consoles are built with clang against the sysroot of their SDK, with the toolchain file
+# console/<os>.toolchain.cmake (see configureconsole.cmake).
 cmake_extra_defines_console=()
-if [[ "$target_os" == "horizon" ]]; then
-    cmake_extra_defines_console=("-DCLR_CMAKE_TARGET_OS=horizon" "-DCMAKE_TOOLCHAIN_FILE=$scriptroot/horizon-devkitarm.cmake")
+if [[ -n "$target_os" && -f "$scriptroot/console/$target_os.toolchain.cmake" ]]; then
+    cmake_extra_defines_console=("-DCLR_CMAKE_TARGET_OS=$target_os" "-DCMAKE_TOOLCHAIN_FILE=$scriptroot/console/$target_os.toolchain.cmake")
 fi
 
 $cmake_command \

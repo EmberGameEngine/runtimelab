@@ -20,13 +20,11 @@
 #include <sys/time.h>
 #include <time.h>
 
-#if defined(__3DS__)
-#include <3ds/svc.h>
-#endif
 #include <minipal/random.h>
 #include <minipal/time.h>
 
 #include "consolememory.h"
+#include "consoleplatform.h"
 #include "consolethread.h"
 
 // pal_errno.h and pal_io.h need headers that newlib does not have.
@@ -66,9 +64,7 @@ static void Log(FILE* stream, uint8_t* buffer, int32_t length)
     fwrite(buffer, 1, (size_t)length, stream);
     fflush(stream);
     // The standard streams go nowhere unless the host opened a console or a debugger is attached.
-#if defined(__3DS__)
-    svcOutputDebugString((const char*)buffer, length);
-#endif
+    ConsolePlatformDebugOutput((const char*)buffer, (size_t)length);
 }
 
 void SystemNative_Log(uint8_t* buffer, int32_t length)
@@ -111,7 +107,7 @@ void SystemNative_GetNonCryptographicallySecureRandomBytes(uint8_t* buffer, int3
     minipal_get_non_cryptographically_secure_random_bytes(buffer, bufferLength);
 }
 
-// RandomNumberGenerator (through the browser build of System.Security.Cryptography, eng/native/build-console-sdk.sh)
+// RandomNumberGenerator (through the browser build of System.Security.Cryptography, eng/consoles/build-console-sdk.sh)
 // and Guid.NewGuid. An exception to the rule above: it is here on every console, also where minipal has no secure
 // random source (the 3DS), since libraries reference it on paths that games rarely take
 // (System.Text.Json seeds its own Marvin hash with it). There it fails at run time, and the caller throws
@@ -405,8 +401,7 @@ double SystemNative_GetCpuUtilization(ProcessCpuInformation* previousCpuInfo)
 
 int32_t SystemNative_SchedGetCpu(void)
 {
-    // The runtime only runs managed code on core 0 (see PalAttachThread).
-    return 0;
+    return (int32_t)ConsolePlatformCurrentProcessor();
 }
 
 void SystemNative_Abort(void)

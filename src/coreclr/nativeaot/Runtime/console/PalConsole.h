@@ -1,0 +1,28 @@
+// Licensed to the .NET Foundation under one or more agreements.
+// The .NET Foundation licenses this file to you under the MIT license.
+
+#ifndef __PALCONSOLE_H__
+#define __PALCONSOLE_H__
+
+// The runtime's PAL on the consoles. PalUnix.cpp calls these hooks where the consoles differ from Unix. The
+// shared part is in PalConsole.cpp, and each console implements the rest in console/<os> (next to the GC's
+// platform layer in gc/console/<os>, see consoleplatform.h).
+
+#include "consolememory.h"
+#include "consoleplatform.h"
+#include "consolethread.h"
+
+// Per console.
+
+// Checks that the current thread can run managed code, when it attaches to the runtime, and fails fast if not.
+void PalConsoleAttachThread();
+
+// The bounds of the current thread's native stack.
+bool PalConsoleGetStackBounds(void** stackLow, void** stackHigh);
+
+// Shared.
+
+// The name of the module of the runtime: the consoles link a single static image.
+int32_t PalConsoleGetModuleFileName(const char** moduleName);
+
+#endif // __PALCONSOLE_H__

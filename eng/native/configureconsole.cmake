@@ -1,0 +1,42 @@
+# NAOT-LLVM: the consoles (Horizon for the Nintendo 3DS, and the ports that build on it). A console is any
+# CLR_CMAKE_TARGET_OS with a CMake toolchain file in eng/native/console, which gen-buildsys.sh passes to CMake.
+# They are cross compiled with bare-metal toolchains, so the target also names the host. Every console builds the
+# runtime with the ARM model, because its managed code is compiled for linux-arm (or armeb), whose layouts the
+# console's ABI shares, whatever its CPU.
+#
+# Included by configureplatform.cmake. configurecompiler.cmake calls naot_console_add_compile_definitions.
+#
+# The toolchain file of a console can set:
+#   NAOT_CONSOLE_SMALL_GC_SEGMENTS  the GC reserves small segments (FEATURE_SMALL_GC_SEGMENTS), for consoles whose
+#                                   GC window is a few MB of memory taken at startup.
+
+if(DEFINED CLR_CMAKE_TARGET_OS AND NOT CLR_CMAKE_TARGET_OS STREQUAL "" AND EXISTS "${CMAKE_CURRENT_LIST_DIR}/console/${CLR_CMAKE_TARGET_OS}.toolchain.cmake")
+    string(TOUPPER "${CLR_CMAKE_TARGET_OS}" naot_console_os)
+
+    set(CLR_CMAKE_HOST_OS ${CLR_CMAKE_TARGET_OS})
+    set(CLR_CMAKE_HOST_UNIX 1)
+    set(CLR_CMAKE_HOST_UNIX_ARM 1)
+    set(CLR_CMAKE_HOST_${naot_console_os} 1)
+    set(CLR_CMAKE_HOST_CONSOLE 1)
+
+    # The consoles share an OS layer on newlib, without mmap, signals or a dynamic linker. Only the NativeAOT
+    # runtime for the LLVM backend and part of System.Native are built for them.
+    set(CLR_CMAKE_TARGET_UNIX 1)
+    set(CLR_CMAKE_TARGET_${naot_console_os} 1)
+    set(CLR_CMAKE_TARGET_CONSOLE 1)
+endif()
+
+macro(naot_console_add_compile_definitions)
+    if(CLR_CMAKE_TARGET_CONSOLE)
+        string(TOUPPER "${CLR_CMAKE_TARGET_OS}" naot_console_os)
+        add_compile_definitions($<$<NOT:$<BOOL:$<TARGET_PROPERTY:IGNORE_DEFAULT_TARGET_OS>>>:TARGET_${naot_console_os}>)
+        add_compile_definitions($<$<NOT:$<BOOL:$<TARGET_PROPERTY:IGNORE_DEFAULT_TARGET_OS>>>:TARGET_CONSOLE>)
+        # The runtime and the GC test BIGENDIAN to pick their byte order, as minipal's configure.cmake does.
+        if(CMAKE_C_BYTE_ORDER STREQUAL "BIG_ENDIAN")
+            add_compile_definitions(BIGENDIAN)
+        endif()
+        if(NAOT_CONSOLE_SMALL_GC_SEGMENTS)
+            add_compile_definitions(FEATURE_SMALL_GC_SEGMENTS)
+        endif()
+    endif()
+endmacro()

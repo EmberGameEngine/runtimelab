@@ -13,12 +13,20 @@
 #
 # clang and the LLVM tools come from LLVM_BIN, or else from the PATH. JOBS sets the number of compile jobs.
 #
-# Usage: build-console-sdk.sh <os>
+# With --runtime-only, the script stops once the runtime is built and installed, without the managed libraries.
+# The build-only CI jobs (.github/workflows/nativeaot-llvm-consoles.yml) use it, in the container image that
+# CONSOLE_CI_IMAGE names in the console's env.sh.
+#
+# Usage: build-console-sdk.sh <os> [--runtime-only]
 set -euo pipefail
 
 repo="$(cd "$(dirname "$0")/../.." && pwd -P)"
 consoles="$repo/eng/consoles"
 os="${1:-}"
+runtime_only=0
+if [[ "${2:-}" == "--runtime-only" ]]; then
+  runtime_only=1
+fi
 if [[ -z "$os" || ! -f "$consoles/$os/env.sh" ]]; then
   available="$(cd "$consoles" && for d in */; do [[ -f "$d/env.sh" ]] && printf '%s ' "${d%/}"; done)"
   echo "usage: $0 <os>   (available: ${available:-none})" >&2
@@ -62,6 +70,9 @@ mkdir -p "$repo/artifacts/obj"
 "$repo/eng/native/gen-buildsys.sh" "$repo/src/coreclr" "$obj" "$CONSOLE_ARCH" "$os" default Release ninja -DCLR_CMAKE_BUILD_LLVM_RUNTIME=1
 ninja -C "$obj" -j "$JOBS" nativeaot
 cmake --install "$obj" --component nativeaot
+if [[ "$runtime_only" == 1 ]]; then
+  exit 0
+fi
 
 # The managed libraries must be built with the offsets of this runtime. NativeAotLlvmAsmOffsets points the
 # System.Private.CoreLib build at them, so that the offsets of a regular linux build are left alone.

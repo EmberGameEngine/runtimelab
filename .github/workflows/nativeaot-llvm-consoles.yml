@@ -1,0 +1,106 @@
+# Builds the NativeAOT-LLVM runtime for the consoles, without the managed libraries, and runs the tests of the
+# consoles' OS layer that run on Linux. Build only: nothing here runs on a console or an emulator, and none of these
+# jobs is a required check.
+#
+# Jobs:
+#   host-tests   eng/consoles/run-host-tests.sh on Linux
+#   consoles     lists the consoles: every eng/consoles/<os>/env.sh with a CONSOLE_CI_IMAGE
+#   build        per console, in its SDK's container: eng/consoles/build-console-sdk.sh <os> --runtime-only
+name: NativeAOT-LLVM consoles
+
+on:
+  pull_request:
+    branches:
+      - feature/NativeAOT-LLVM
+    paths:
+      - '.github/workflows/nativeaot-llvm-consoles.yml'
+      - 'eng/consoles/**'
+      - 'eng/native/**'
+      - 'src/coreclr/CMakeLists.txt'
+      - 'src/coreclr/gc/**'
+      - 'src/coreclr/nativeaot/Runtime/**'
+      - 'src/native/minipal/**'
+      - 'src/native/libs/System.Native/console/**'
+      - 'src/tests/nativeaot/Console/**'
+  push:
+    branches:
+      - feature/NativeAOT-LLVM
+    paths:
+      - '.github/workflows/nativeaot-llvm-consoles.yml'
+      - 'eng/consoles/**'
+      - 'eng/native/**'
+      - 'src/coreclr/CMakeLists.txt'
+      - 'src/coreclr/gc/**'
+      - 'src/coreclr/nativeaot/Runtime/**'
+      - 'src/native/minipal/**'
+      - 'src/native/libs/System.Native/console/**'
+      - 'src/tests/nativeaot/Console/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nativeaot-llvm-consoles-${{ github.ref }}
+  cancel-in-progress: true
+
+# The LLVM version of the clang that compiles the runtime, the one that the LLVM JIT is built with.
+env:
+  LLVM_VERSION: 22
+
+jobs:
+  host-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install ninja
+        run: sudo apt-get update && sudo apt-get install -y ninja-build
+      - name: Run the host tests
+        run: eng/consoles/run-host-tests.sh
+
+  consoles:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.list.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: list
+        run: |
+          entries=()
+          for env in eng/consoles/*/env.sh; do
+            image="$(sed -n 's/^CONSOLE_CI_IMAGE=//p' "$env")"
+            if [[ -n "$image" ]]; then
+              os="$(basename "$(dirname "$env")")"
+              entries+=("{\"os\":\"$os\",\"image\":\"$image\"}")
+            fi
+          done
+          matrix="[$(IFS=,; echo "${entries[*]}")]"
+          echo "$matrix"
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: consoles
+    if: needs.consoles.outputs.matrix != '[]'
+    runs-on: ubuntu-latest
+    container: ${{ matrix.image }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.consoles.outputs.matrix) }}
+    name: build (${{ matrix.os }})
+    steps:
+      - name: Install git and clang
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates git gnupg lsb-release software-properties-common wget cmake ninja-build python3
+          wget -qO /tmp/llvm.sh https://apt.llvm.org/llvm.sh
+          bash /tmp/llvm.sh "$LLVM_VERSION"
+      - uses: actions/checkout@v4
+      - name: Build the runtime
+        run: LLVM_BIN="/usr/lib/llvm-$LLVM_VERSION/bin" eng/consoles/build-console-sdk.sh "${{ matrix.os }}" --runtime-only
+      - name: Upload the runtime
+        uses: actions/upload-artifact@v4
+        with:
+          name: nativeaot-llvm-${{ matrix.os }}-runtime
+          path: artifacts/bin/coreclr/${{ matrix.os }}.*.Release/aotsdk
+          retention-days: 7

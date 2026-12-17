@@ -24,3 +24,11 @@ target_link_libraries(pal_console_tests PRIVATE Threads::Threads)
 
 enable_testing()
 add_test(NAME pal_console_tests COMMAND pal_console_tests)
+
+add_executable(consolewindow_tests
+  consolewindow_tests.cpp
+  "${repo}/src/coreclr/gc/console/consolewindow.cpp")
+target_include_directories(consolewindow_tests PRIVATE "${repo}/src/coreclr/gc/console")
+target_compile_options(consolewindow_tests PRIVATE -Wall -Werror -Wno-unused-parameter)
+target_link_libraries(consolewindow_tests PRIVATE Threads::Threads)
+add_test(NAME consolewindow_tests COMMAND consolewindow_tests)

@@ -220,11 +220,20 @@ else()
       ${GC_DIR}/unix/cgroup.cpp
       unix/PalCreateDump.cpp
     )
+    # The OS layer of each console is in gc/console/<os> and console/<os> (see gc/console/consoleplatform.h).
+    file(GLOB CONSOLE_PLATFORM_SOURCES CONFIGURE_DEPENDS
+      ${GC_DIR}/console/${CLR_CMAKE_TARGET_OS}/*.cpp
+      console/${CLR_CMAKE_TARGET_OS}/*.cpp
+    )
     list(APPEND COMMON_RUNTIME_SOURCES
       ${GC_DIR}/console/gcenv.console.cpp
+      ${GC_DIR}/console/consolewindow.cpp
+      console/PalConsole.cpp
+      ${CONSOLE_PLATFORM_SOURCES}
       wasm/PalCreateDump.cpp
       wasm/cgroupcpu.cpp
     )
+    include_directories(${GC_DIR}/console console)
   endif()
 
   list(APPEND FULL_RUNTIME_SOURCES
@@ -393,7 +402,7 @@ else()
   # OpenBSD marks the main executable's read-only segments immutable (mimmutable) at load,
   # so the runtime cannot mprotect the read-only GS cookie page to writable to initialize it.
   # Keep the cookie in writable memory there, like Apple.
-  # The consoles cannot change the protection of the image either.
+  # NAOT-LLVM: the consoles cannot change the protection of the image either.
   if(NOT CLR_CMAKE_TARGET_APPLE AND NOT CLR_CMAKE_TARGET_ARCH_WASM AND NOT CLR_CMAKE_TARGET_OPENBSD AND NOT CLR_CMAKE_TARGET_CONSOLE)
     add_definitions(-DFEATURE_READONLY_GS_COOKIE)
   endif()

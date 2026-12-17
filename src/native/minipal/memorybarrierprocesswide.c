@@ -8,7 +8,11 @@
 #include <assert.h>
 #include <minipal/memorybarrierprocesswide.h>
 
-#if !defined(HOST_WASM) && !defined(__3DS__)
+// NAOT-LLVM: the consoles have their own barrier, see console/minipalconsole.h.
+#ifdef TARGET_CONSOLE
+#include "console/minipalconsole.h"
+#endif
+#if !defined(HOST_WASM) && !defined(TARGET_CONSOLE)
 #include <pthread.h>
 #include <stdio.h>
 #include <sys/mman.h>
@@ -84,7 +88,7 @@ static pthread_mutex_t g_flushProcessWriteBuffersMutex;
 
 static size_t s_pageSize = 0;
 #endif // !HOST_APPLE
-#endif // !HOST_WASM && !__3DS__
+#endif // !HOST_WASM && !TARGET_CONSOLE
 
 static bool s_initializedMemoryBarrierSuccessfullyInitialized = false;
 
@@ -97,8 +101,12 @@ bool minipal_initialize_memory_barrier_process_wide(void)
 
 #ifdef HOST_WASM
     // browser/wasm is currently single threaded
-#elif defined(__3DS__)
-    // Horizon cannot interrupt the other threads, see minipal_memory_barrier_process_wide.
+#elif defined(TARGET_CONSOLE)
+    // NAOT-LLVM: see console/minipalconsole.h.
+    if (!minipal_console_initialize_memory_barrier())
+    {
+        return false;
+    }
 #elif defined(HOST_APPLE)
     // Apple platforms do not support membarrier, so we use a different mechanism
 #else
@@ -162,11 +170,9 @@ void minipal_memory_barrier_process_wide(void)
 #else
     // browser/wasm is currently single threaded
 #endif // __wasm_atomics__
-#elif defined(__3DS__)
-    // NAOT-LLVM: Horizon cannot interrupt the other threads. The runtime only runs managed code on one
-    // core (see "PalAttachThread"), where the other threads see the accesses of this one in order once
-    // they are ordered here.
-    __atomic_thread_fence(__ATOMIC_SEQ_CST);
+#elif defined(TARGET_CONSOLE)
+    // NAOT-LLVM: see console/minipalconsole.h.
+    minipal_console_memory_barrier();
 #elif defined(HOST_APPLE)
     mach_msg_type_number_t cThreads;
     thread_act_t *pThreads;

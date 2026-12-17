@@ -36,3 +36,12 @@ int64_t minipal_lowres_ticks(void)
 {
     return minipal_hires_ticks() / 1000000;
 }
+
+void ConsolePlatformDebugOutput(const char* message, size_t length)
+{
+}
+
+uint32_t ConsolePlatformCurrentProcessor(void)
+{
+    return 0;
+}

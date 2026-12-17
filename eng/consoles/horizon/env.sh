@@ -1,5 +1,8 @@
 # Environment of the Horizon (Nintendo 3DS) SDK build. Sourced by eng/consoles/build-console-sdk.sh.
 
+# The container that the build-only CI job builds the runtime in.
+CONSOLE_CI_IMAGE=devkitpro/devkitarm:latest
+
 if [[ -z "${DEVKITPRO:-}" ]]; then
   echo "error: set DEVKITPRO to the devkitPro installation." >&2
   exit 1

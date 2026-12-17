@@ -226,13 +226,8 @@ if(CLR_CMAKE_TARGET_OS STREQUAL wasi)
     set(CLR_CMAKE_HOST_UNIX 1)
 endif(CLR_CMAKE_TARGET_OS STREQUAL wasi)
 
-# NAOT-LLVM: Horizon (Nintendo 3DS) is cross compiled with a bare-metal toolchain, so the target names the host.
-if(CLR_CMAKE_TARGET_OS STREQUAL horizon)
-    set(CLR_CMAKE_HOST_OS horizon)
-    set(CLR_CMAKE_HOST_UNIX 1)
-    set(CLR_CMAKE_HOST_UNIX_ARM 1)
-    set(CLR_CMAKE_HOST_HORIZON 1)
-endif(CLR_CMAKE_TARGET_OS STREQUAL horizon)
+# NAOT-LLVM: the host and target variables of the consoles.
+include(${CMAKE_CURRENT_LIST_DIR}/configureconsole.cmake)
 
 #--------------------------------------------
 # This repo builds two set of binaries
@@ -450,14 +445,6 @@ if(CLR_CMAKE_TARGET_OS STREQUAL wasi)
     set(CLR_CMAKE_TARGET_UNIX 1)
     set(CLR_CMAKE_TARGET_WASI 1)
 endif(CLR_CMAKE_TARGET_OS STREQUAL wasi)
-
-# NAOT-LLVM: the consoles, starting with Horizon, share an OS layer on newlib, without mmap, signals or a dynamic
-# linker. Only the NativeAOT runtime for the LLVM backend and part of System.Native are built for them.
-if(CLR_CMAKE_TARGET_OS STREQUAL horizon)
-    set(CLR_CMAKE_TARGET_UNIX 1)
-    set(CLR_CMAKE_TARGET_HORIZON 1)
-    set(CLR_CMAKE_TARGET_CONSOLE 1)
-endif(CLR_CMAKE_TARGET_OS STREQUAL horizon)
 
 if(CLR_CMAKE_TARGET_UNIX)
     if(CLR_CMAKE_TARGET_ARCH STREQUAL x64)
