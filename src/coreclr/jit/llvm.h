@@ -359,6 +359,7 @@ private:
     InlineeDebugInfoMap* m_inlineeDebugInfoMap = nullptr;
     unsigned m_lineNumberCount;
     CORINFO_LLVM_LINE_NUMBER_DEBUG_INFO* m_lineNumbers;
+    llvm::DIFile** m_diFiles = nullptr; // Indexed by "CORINFO_LLVM_LINE_NUMBER_DEBUG_INFO::DocumentIndex".
 
     unsigned _shadowStackLocalsSize = 0;
     unsigned m_shadowStackSsaNum = SsaConfig::RESERVED_SSA_NUM;
@@ -833,11 +834,13 @@ private:
 
     void finalizeDebugInfo();
 
-    static unsigned getLineNumberForILOffset(
+    static CORINFO_LLVM_LINE_NUMBER_DEBUG_INFO* getLineNumberForILOffset(
         CORINFO_LLVM_LINE_NUMBER_DEBUG_INFO* lineNumbers, unsigned lineNumberCount, unsigned ilOffset);
     InlineeDebugInfo* getInlineeDebugInfo(InlineContext* inlineContext);
     llvm::DISubprogram* getCurrentDebugFunction();
     llvm::DILocation* getDebugLocation(const DebugInfo& debugInfo);
+    llvm::DILocation* getDebugLocation(
+        unsigned lineNo, llvm::DISubprogram* function, llvm::DIFile* file, llvm::DILocation* inlinedAt = nullptr);
     llvm::DILocation* getDebugLocation(unsigned lineNo);
     void resetDebugLocationForFunction(unsigned funcIdx);
     llvm::DILocation* getArtificialDebugLocation();
