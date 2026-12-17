@@ -913,6 +913,9 @@ RELEASE_CONFIG_INTEGER(JitVerifyLlvmIR, "JitVerifyLlvmIR", 0)
 RELEASE_CONFIG_INTEGER(JitCheckLlvmIR, "JitCheckLlvmIR", 0)
 RELEASE_CONFIG_INTEGER(JitRunLssaTests, "JitRunLssaTests", 0)
 RELEASE_CONFIG_INTEGER(JitGcStress, "JitGcStress", 0)
+// Store null to shadow stack slots of spilled GC values that are dead at a safe point, so that conservative
+// scanning does not keep them alive. Off by default: it costs ~1.8% code size (Blazor template, brotli).
+RELEASE_CONFIG_INTEGER(JitClearDeadShadowSlots, "JitClearDeadShadowSlots", 0)
 // NAOT-LLVM: ILC selects the tag by target platform, which cannot be inferred from JIT bitness.
 RELEASE_CONFIG_INTEGER(JitFatPointerMask, "JitFatPointerMask", 2)
 // Give volatile accesses acquire/release ordering and make memory barriers full fences.

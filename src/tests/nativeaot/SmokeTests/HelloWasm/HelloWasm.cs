@@ -1569,6 +1569,8 @@ internal unsafe partial class Program
             FailTest("object not alive when still referenced");
             return wr;
         }
+        // Keep 'o' referenced up to here: its dead shadow stack slot is cleared before the GCs otherwise.
+        GC.KeepAlive(o);
         o = null;
         if (!wr.IsAlive)
         {
