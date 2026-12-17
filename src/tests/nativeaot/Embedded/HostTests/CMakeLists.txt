@@ -10,20 +10,26 @@ set(repo "${CMAKE_CURRENT_SOURCE_DIR}/../../../../..")
 set(native "${repo}/src/native")
 find_package(Threads REQUIRED)
 
-add_executable(pal_embedded_tests
-  pal_embedded_tests.c
-  fakes.c
-  "${native}/libs/System.Native/embedded/pal_embedded.c")
-target_include_directories(pal_embedded_tests PRIVATE
-  "${native}"
-  "${native}/libs/Common"
-  "${native}/libs/System.Native"
-  "${repo}/src/coreclr/gc/embedded")
-target_compile_options(pal_embedded_tests PRIVATE -Wall -Werror -Wno-unused-parameter)
-target_link_libraries(pal_embedded_tests PRIVATE Threads::Threads)
-
 enable_testing()
-add_test(NAME pal_embedded_tests COMMAND pal_embedded_tests)
+
+# The tests of System.Native, with the monitors on the clock of pthread_condattr_setclock (HAVE_PTHREAD_CONDATTR_SETCLOCK
+# is 1) and on CLOCK_REALTIME, as on the platforms whose pthreads wait on it.
+foreach(setclock 1 0)
+  set(target pal_embedded_tests_setclock${setclock})
+  add_executable(${target}
+    pal_embedded_tests.c
+    fakes.c
+    "${native}/libs/System.Native/embedded/pal_embedded.c")
+  target_include_directories(${target} PRIVATE
+    "${native}"
+    "${native}/libs/Common"
+    "${native}/libs/System.Native"
+    "${repo}/src/coreclr/gc/embedded")
+  target_compile_definitions(${target} PRIVATE HAVE_PTHREAD_CONDATTR_SETCLOCK=${setclock})
+  target_compile_options(${target} PRIVATE -Wall -Werror -Wno-unused-parameter)
+  target_link_libraries(${target} PRIVATE Threads::Threads)
+  add_test(NAME ${target} COMMAND ${target})
+endforeach()
 
 add_executable(embeddedwindow_tests
   embeddedwindow_tests.cpp

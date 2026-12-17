@@ -48,6 +48,6 @@ set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
 set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
 set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)
 
-# The configuration checks that run a program cannot run on the build machine; both fail on the Wii.
-set(HAVE_SCHED_GETCPU_EXITCODE 1 CACHE STRING "")
-set(HAVE_PROCFS_STATM_EXITCODE 1 CACHE STRING "")
+# Its pthreads wait on the clock that pthread_condattr_setclock sets, so the runtime's conditions use CLOCK_MONOTONIC. The
+# answers that all the embedded platforms share are in tryrun.embedded.cmake.
+set(HAVE_PTHREAD_CONDATTR_SETCLOCK 1 CACHE INTERNAL "")

@@ -4,4 +4,6 @@ target_include_directories(System.Native PRIVATE
   ${CLR_SRC_NATIVE_DIR}/libs/Common
   ${CLR_SRC_NATIVE_DIR}/libs/System.Native
   ${CLR_DIR}/gc/embedded)
+# The clock of the conditions: see HAVE_PTHREAD_CONDATTR_SETCLOCK in the toolchain file of the platform.
+target_compile_definitions(System.Native PRIVATE HAVE_PTHREAD_CONDATTR_SETCLOCK=$<BOOL:${HAVE_PTHREAD_CONDATTR_SETCLOCK}>)
 install_static_library(System.Native aotsdk nativeaot)

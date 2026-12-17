@@ -222,8 +222,14 @@ struct LowLevelMonitor
     pthread_cond_t Condition;
 };
 
-// See EMBEDDED_COND_CLOCK: the runtime's events use the same clock.
-static const clockid_t MonitorClock = EMBEDDED_COND_CLOCK;
+// The clock of the condition. Where pthread_condattr_setclock is missing, or takes the deadlines on CLOCK_REALTIME
+// whatever it was given (pthread-embedded), the condition waits on CLOCK_REALTIME. The runtime's events do the same
+// (see PalUnix.cpp), and CMake passes HAVE_PTHREAD_CONDATTR_SETCLOCK.
+#if HAVE_PTHREAD_CONDATTR_SETCLOCK
+static const clockid_t MonitorClock = CLOCK_MONOTONIC;
+#else
+static const clockid_t MonitorClock = CLOCK_REALTIME;
+#endif
 
 LowLevelMonitor* SystemNative_LowLevelMonitor_Create(void)
 {
@@ -241,7 +247,10 @@ LowLevelMonitor* SystemNative_LowLevelMonitor_Create(void)
     }
 
     pthread_condattr_init(&conditionAttributes);
-    int error = pthread_condattr_setclock(&conditionAttributes, MonitorClock);
+    int error = 0;
+#if HAVE_PTHREAD_CONDATTR_SETCLOCK
+    error = pthread_condattr_setclock(&conditionAttributes, MonitorClock);
+#endif
     if (error == 0)
     {
         error = pthread_cond_init(&monitor->Condition, &conditionAttributes);

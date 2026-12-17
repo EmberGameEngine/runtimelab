@@ -90,7 +90,7 @@ static void ThreadsAreDetachedWhenTheyReturn(void)
     pthread_mutex_unlock(&s_lock);
 }
 
-// A finite wait on an unsignaled monitor lasts about as long as asked, on the clock of EMBEDDED_COND_CLOCK.
+// A finite wait on an unsignaled monitor lasts about as long as asked, on the clock of the condition.
 static void MonitorTimedWaitTimesOut(void)
 {
     LowLevelMonitor* monitor = SystemNative_LowLevelMonitor_Create();

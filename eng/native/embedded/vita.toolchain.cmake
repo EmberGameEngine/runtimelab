@@ -22,9 +22,7 @@ set(cxx_include "${sysroot}/include/c++/${gcc_version}")
 # VitaSDK's gcc: vita-elf-create only takes local-exec TLS, which the managed code does not use, and Vita3K
 # does not set up native TLS. VitaSDK's gcc defines __vita__, and newlib's headers depend on it. These are
 # the initial flags, rather than compile options, so that the configuration checks use them too.
-# pthread-embedded always waits on conditions with CLOCK_REALTIME, whatever clock pthread_condattr_setclock was
-# given, so the runtime and System.Native use it for their conditions (see embeddedthread.h).
-set(vita_flags "--sysroot=${sysroot} -mthumb -mcpu=cortex-a9 -mfpu=neon -mfloat-abi=hard -femulated-tls -D__vita__ -DEMBEDDED_COND_CLOCK=CLOCK_REALTIME")
+set(vita_flags "--sysroot=${sysroot} -mthumb -mcpu=cortex-a9 -mfpu=neon -mfloat-abi=hard -femulated-tls -D__vita__")
 set(CMAKE_C_FLAGS_INIT "${vita_flags}")
 set(CMAKE_CXX_FLAGS_INIT "${vita_flags} -nostdinc++ -isystem ${cxx_include} -isystem ${cxx_include}/arm-vita-eabi")
 set(CMAKE_ASM_FLAGS_INIT "${vita_flags}")
@@ -40,6 +38,7 @@ set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
 set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
 set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)
 
-# The configuration checks that run a program cannot run on the build machine; both fail on the PS Vita.
-set(HAVE_SCHED_GETCPU_EXITCODE 1 CACHE STRING "")
-set(HAVE_PROCFS_STATM_EXITCODE 1 CACHE STRING "")
+# pthread-embedded has pthread_condattr_setclock, but it takes the deadlines of condition variables on CLOCK_REALTIME
+# whatever clock the condition has. The runtime and System.Native therefore wait on CLOCK_REALTIME, as they do where
+# the function is missing. The answers that all the embedded platforms share are in tryrun.embedded.cmake.
+set(HAVE_PTHREAD_CONDATTR_SETCLOCK 0 CACHE INTERNAL "")

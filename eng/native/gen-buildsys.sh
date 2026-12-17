@@ -130,10 +130,10 @@ if [[ "$host_arch" == "wasm" ]]; then
 fi
 
 # NAOT-LLVM: the embedded platforms are built with clang against the sysroot of their SDK, with the toolchain file
-# embedded/<os>.toolchain.cmake (see configureembedded.cmake).
+# embedded/<os>.toolchain.cmake (see configureembedded.cmake), and with the pre-configured cache that they share.
 cmake_extra_defines_embedded=()
 if [[ -n "$target_os" && -f "$scriptroot/embedded/$target_os.toolchain.cmake" ]]; then
-    cmake_extra_defines_embedded=("-DCLR_CMAKE_TARGET_OS=$target_os" "-DCMAKE_TOOLCHAIN_FILE=$scriptroot/embedded/$target_os.toolchain.cmake")
+    cmake_extra_defines_embedded=("-C" "$scriptroot/tryrun.embedded.cmake" "-DCLR_CMAKE_TARGET_OS=$target_os" "-DCMAKE_TOOLCHAIN_FILE=$scriptroot/embedded/$target_os.toolchain.cmake")
 fi
 
 $cmake_command \

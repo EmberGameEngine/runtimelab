@@ -31,11 +31,8 @@ set(CMAKE_ASM_COMPILER "${PSP_O32}/bin/psp-o32-clang")
 execute_process(COMMAND "${PSPDEV}/bin/psp-gcc" -dumpversion OUTPUT_VARIABLE gcc_version OUTPUT_STRIP_TRAILING_WHITESPACE)
 set(cxx_include "${PSPDEV}/psp/include/c++/${gcc_version}")
 set(psp_flags "-isystem ${PSP_O32}/psp/sdk/include")
-# pthread-embedded takes the deadlines of condition variables on CLOCK_REALTIME, whatever clock the condition has
-# (see gc/embedded/embeddedthread.h).
-set(psp_code_flags "${psp_flags} -DEMBEDDED_COND_CLOCK=CLOCK_REALTIME")
-set(CMAKE_C_FLAGS_INIT "${psp_code_flags}")
-set(CMAKE_CXX_FLAGS_INIT "${psp_code_flags} -nostdinc++ -isystem ${cxx_include} -isystem ${cxx_include}/psp")
+set(CMAKE_C_FLAGS_INIT "${psp_flags}")
+set(CMAKE_CXX_FLAGS_INIT "${psp_flags} -nostdinc++ -isystem ${cxx_include} -isystem ${cxx_include}/psp")
 set(CMAKE_ASM_FLAGS_INIT "${psp_flags}")
 
 set(CMAKE_C_LINK_EXECUTABLE "${PSP_O32}/bin/psp-o32-link <LINK_FLAGS> <OBJECTS> -o <TARGET> <LINK_LIBRARIES>")
@@ -46,6 +43,7 @@ set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
 set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
 set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)
 
-# The configuration checks that run a program cannot run on the build machine; both fail on the PSP.
-set(HAVE_SCHED_GETCPU_EXITCODE 1 CACHE STRING "")
-set(HAVE_PROCFS_STATM_EXITCODE 1 CACHE STRING "")
+# pthread-embedded has pthread_condattr_setclock, but it takes the deadlines of condition variables on CLOCK_REALTIME
+# whatever clock the condition has. The runtime and System.Native therefore wait on CLOCK_REALTIME, as they do where
+# the function is missing. The answers that all the embedded platforms share are in tryrun.embedded.cmake.
+set(HAVE_PTHREAD_CONDATTR_SETCLOCK 0 CACHE INTERNAL "")

@@ -31,8 +31,8 @@
 #include <minipal/cpucount.h>
 #include <sched.h>
 #include <sys/types.h>
-// NAOT-LLVM: no dynamic linking on the embedded platforms either.
-#if !defined(TARGET_WASI) && !defined(TARGET_EMBEDDED) // no dynamic linking in Wasi
+// NAOT-LLVM: no dynamic linking on the embedded platforms either, which have no dlfcn.h.
+#if !defined(TARGET_WASI) && HAVE_DLFCN_H // no dynamic linking in Wasi
 #include <dlfcn.h>
 #endif
 #include <dirent.h>
@@ -73,7 +73,7 @@
 #endif
 
 // NAOT-LLVM: the embedded platforms have no mmap, see embedded/PalEmbedded.cpp.
-#if !defined(HOST_WASM) && !defined(TARGET_EMBEDDED)
+#if !defined(HOST_WASM) && HAVE_SYS_MMAN_H
 #include <sys/mman.h>
 #endif
 
@@ -85,13 +85,9 @@
 #include <OS.h>
 #endif
 
-// NAOT-LLVM: the embedded platforms' hooks, see embedded/PalEmbedded.h. Some embedded platforms' pthreads only wait on
-// CLOCK_REALTIME, so they choose the clock of the event conditions.
+// NAOT-LLVM: the embedded platforms' hooks, see embedded/PalEmbedded.h.
 #ifdef TARGET_EMBEDDED
 #include "PalEmbedded.h"
-#define UNIX_EVENT_CLOCK EMBEDDED_COND_CLOCK
-#else
-#define UNIX_EVENT_CLOCK CLOCK_MONOTONIC
 #endif
 
 using std::nullptr_t;
@@ -296,7 +292,7 @@ public:
 
 #if HAVE_PTHREAD_CONDATTR_SETCLOCK && !HAVE_CLOCK_GETTIME_NSEC_NP
         // Ensure that the pthread_cond_timedwait will use CLOCK_MONOTONIC
-        st = pthread_condattr_setclock(&attrs, UNIX_EVENT_CLOCK); // NAOT-LLVM: see UNIX_EVENT_CLOCK
+        st = pthread_condattr_setclock(&attrs, CLOCK_MONOTONIC);
         if (st != 0)
         {
             ASSERT_UNCONDITIONALLY("Failed to set UnixEvent condition variable wait clock");
@@ -355,11 +351,11 @@ public:
             NanosecondsToTimeSpec(nanoseconds, &endTime);
             endNanoseconds = clock_gettime_nsec_np(CLOCK_UPTIME_RAW) + nanoseconds;
         }
-#elif HAVE_PTHREAD_CONDATTR_SETCLOCK || _WASI_EMULATED_PROCESS_CLOCKS
+#elif HAVE_PTHREAD_CONDATTR_SETCLOCK || _WASI_EMULATED_PROCESS_CLOCKS || defined(TARGET_EMBEDDED) // NAOT-LLVM: realtime waits
         if (milliseconds != INFINITE)
         {
 #if HAVE_PTHREAD_CONDATTR_SETCLOCK
-            clock_gettime(UNIX_EVENT_CLOCK, &endTime); // NAOT-LLVM: see UNIX_EVENT_CLOCK
+            clock_gettime(CLOCK_MONOTONIC, &endTime);
 #else
             // NAOT-LLVM: without pthread_condattr_setclock the condition waits on its default clock.
             clock_gettime(CLOCK_REALTIME, &endTime);
@@ -970,8 +966,8 @@ HANDLE PalGetModuleHandleFromPointer(_In_ void* pointer, bool pinModule)
 
     // Emscripten's implementation of dladdr corrupts memory,
     // but always returns 0 for the module handle, so just skip the call
-    // NAOT-LLVM: the embedded platforms have no dynamic linker to ask.
-#if !defined(HOST_WASM) && !defined(TARGET_EMBEDDED)
+    // NAOT-LLVM: and where there is no dladdr, as on the embedded platforms.
+#if !defined(HOST_WASM) && HAVE_DLADDR
     Dl_info info;
     int st = dladdr(pointer, &info);
     if (st != 0)
@@ -988,7 +984,7 @@ HANDLE PalGetModuleHandleFromPointer(_In_ void* pointer, bool pinModule)
 
         moduleHandle = info.dli_fbase;
     }
-#endif //!defined(HOST_WASM) && !defined(TARGET_EMBEDDED)
+#endif //!defined(HOST_WASM) && HAVE_DLADDR
 
     return moduleHandle;
 }

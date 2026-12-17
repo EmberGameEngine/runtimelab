@@ -5,16 +5,8 @@
 #define __EMBEDDEDTHREAD_H__
 
 #include <stddef.h>
-#include <time.h>
 
 // Threading settings that the runtime (PalUnix.cpp) and System.Native (pal_embedded.c) share on the embedded platforms.
-
-// The clock on which pthread_cond_timedwait measures the deadlines of the conditions that the runtime and
-// System.Native create. The toolchain file of an embedded platform whose pthreads always wait on CLOCK_REALTIME,
-// whatever pthread_condattr_setclock was given (pthread-embedded), defines it as CLOCK_REALTIME.
-#ifndef EMBEDDED_COND_CLOCK
-#define EMBEDDED_COND_CLOCK CLOCK_MONOTONIC
-#endif
 
 // The stack size of the threads that the runtime and System.Native create when no size is given. The default
 // stack of the embedded platforms' pthreads (32 KB on newlib) is too small for the GC and for managed code.
