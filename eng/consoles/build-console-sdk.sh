@@ -43,6 +43,10 @@ MANAGED_ARCH=
 MANAGED_RID=
 # shellcheck source=/dev/null
 source "$consoles/$os/env.sh"
+if [[ "$CONSOLE_BYTE_ORDER" != little && "$CONSOLE_BYTE_ORDER" != big ]]; then
+  echo "error: CONSOLE_BYTE_ORDER in $os/env.sh must be little or big." >&2
+  exit 1
+fi
 MANAGED_ARCH="${MANAGED_ARCH:-$CONSOLE_ARCH}"
 MANAGED_RID="${MANAGED_RID:-linux-$MANAGED_ARCH}"
 
@@ -85,10 +89,38 @@ managed_build="-a $MANAGED_ARCH -os linux -c Release /p:NativeAotLlvm=true /p:Na
 if [[ "$CONSOLE_BYTE_ORDER" == big ]]; then
   managed_build="$managed_build /p:IsBigEndian=true"
 fi
-if [[ ! -f "$private_libs/System.Private.CoreLib.dll" || "$offsets" -nt "$private_libs/System.Private.CoreLib.dll" ]]; then
-  echo "error: the managed libraries were not built with the offsets of this runtime. Build them from $repo:" >&2
+# The libraries of every console, and of a little-endian and a big-endian build, are in one directory. The build of
+# CoreLib stamps it with its byte order and the hash of the offsets it was compiled with
+# (src/coreclr/nativeaot/System.Private.CoreLib/src/LlvmFlavor.targets), and the stamp must be that of this console.
+flavor_value()
+{
+  sed -n "s/^$1=//p" "$private_libs/.nativeaot-flavor" 2>/dev/null | tr -d '\r'
+}
+if command -v sha256sum >/dev/null; then
+  offsets_hash="$(sha256sum "$offsets" | cut -d' ' -f1)"
+else
+  offsets_hash="$(shasum -a 256 "$offsets" | cut -d' ' -f1)"
+fi
+rebuild_hint()
+{
+  echo "Build them from $repo:" >&2
   echo "./build.sh clr.nativeaotlibs $managed_build" >&2
   echo "./build.sh libs.sfx $managed_build" >&2
+}
+if [[ ! -f "$private_libs/System.Private.CoreLib.dll" || ! -f "$private_libs/.nativeaot-flavor" ]]; then
+  echo "error: $private_libs has no managed libraries built for the consoles (or they predate the .nativeaot-flavor stamp)." >&2
+  rebuild_hint
+  exit 1
+fi
+if [[ "$(flavor_value byteorder)" != "$CONSOLE_BYTE_ORDER" ]]; then
+  echo "error: $os needs $CONSOLE_BYTE_ORDER-endian managed libraries, but $private_libs has $(flavor_value byteorder)-endian ones." >&2
+  echo "The libraries of every byte order are built into the same directory, so build them again for $os." >&2
+  rebuild_hint
+  exit 1
+fi
+if [[ "$(flavor_value asmoffsets)" != "$offsets_hash" ]]; then
+  echo "error: the managed libraries were not built with the offsets of this runtime ($offsets)." >&2
+  rebuild_hint
   exit 1
 fi
 if [[ ! -f "$framework/System.Runtime.dll" ]]; then
@@ -105,7 +137,7 @@ fi
 
 rm -rf "$sdk/llvm" "$sdk/framework"
 mkdir -p "$sdk/llvm" "$sdk/framework"
-cp "$private_libs"/*.dll "$sdk/llvm/"
+cp "$private_libs"/*.dll "$private_libs/.nativeaot-flavor" "$sdk/llvm/"
 cp "$framework"/*.dll "$sdk/framework/"
 cp "$crypto" "$sdk/framework/"
 

@@ -606,6 +606,9 @@
   <!-- NAOT-LLVM: Select intrinsic families with native implementations and preserve their CPU probes. -->
   <Import Project="LlvmIntrinsics.props" Condition="'$(NativeAotLlvm)' == 'true'" />
 
+  <!-- NAOT-LLVM: stamp the output with its byte order and offsets, see LlvmFlavor.targets. -->
+  <Import Project="LlvmFlavor.targets" Condition="'$(NativeAotLlvm)' == 'true'" />
+
   <ItemGroup>
     <ProjectReference Include="$(LibrariesProjectRoot)\System.Private.CoreLib\gen\System.Private.CoreLib.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
     <CompilerVisibleProperty Include="InformationalVersion" />
