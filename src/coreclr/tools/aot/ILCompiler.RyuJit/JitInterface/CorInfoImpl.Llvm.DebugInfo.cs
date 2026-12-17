@@ -118,14 +118,16 @@ namespace Internal.JitInterface
 
         private bool GetLineNumberDebugInfo(MethodDesc method, MethodDebugInformation debugInfo, CORINFO_LLVM_METHOD_DEBUG_INFO* pInfo)
         {
-            string documentPath = null;
-            ArrayBuilder<CORINFO_LLVM_LINE_NUMBER_DEBUG_INFO> lineNumbersBuilder = default;
+            // Sequence points may come from different documents (e. g. due to "#line" directives).
+            ArrayBuilder<(uint ILOffset, uint LineNumber, string Document)> sequencePointsBuilder = default;
             try
             {
                 foreach (ILSequencePoint sequencePoint in debugInfo.GetSequencePoints())
                 {
-                    lineNumbersBuilder.Add(new() { ILOffset = (uint)sequencePoint.Offset, LineNumber = (uint)sequencePoint.LineNumber });
-                    documentPath ??= sequencePoint.Document;
+                    if (sequencePoint.Document != null)
+                    {
+                        sequencePointsBuilder.Add(((uint)sequencePoint.Offset, (uint)sequencePoint.LineNumber, sequencePoint.Document));
+                    }
                 }
             }
             catch (BadImageFormatException)
@@ -135,20 +137,48 @@ namespace Internal.JitInterface
                 return false;
             }
 
-            if (documentPath == null)
+            if (sequencePointsBuilder.Count == 0)
             {
                 return false;
             }
 
             uint declIndex = DebugTypes.GetMethodDeclIndex(method);
             pInfo->Decl = LlvmDebugInfoEmit.IndexToDebugMethodDeclHandle(declIndex);
-            // The document path may have no directory (e. g. an empty or a root path).
-            pInfo->Directory = ToPinnedUtf8String(Path.GetDirectoryName(documentPath) ?? "");
-            pInfo->FileName = ToPinnedUtf8String(Path.GetFileName(documentPath));
 
-            CORINFO_LLVM_LINE_NUMBER_DEBUG_INFO[] lineNumbers = lineNumbersBuilder.ToArray();
-            Array.Sort(lineNumbers, static (x, y) => (int)(x.ILOffset - y.ILOffset));
+            var sequencePoints = sequencePointsBuilder.ToArray();
+            Array.Sort(sequencePoints, static (x, y) => x.ILOffset.CompareTo(y.ILOffset));
 
+            // The document of the first (by IL offset) sequence point is the "primary" one (index zero): it is the file
+            // of the method's subprogram. Locations in the other documents get a file scope of their own.
+            List<string> documentPaths = new();
+            CORINFO_LLVM_LINE_NUMBER_DEBUG_INFO[] lineNumbers = new CORINFO_LLVM_LINE_NUMBER_DEBUG_INFO[sequencePoints.Length];
+            for (int i = 0; i < sequencePoints.Length; i++)
+            {
+                int documentIndex = documentPaths.IndexOf(sequencePoints[i].Document);
+                if (documentIndex < 0)
+                {
+                    documentIndex = documentPaths.Count;
+                    documentPaths.Add(sequencePoints[i].Document);
+                }
+
+                lineNumbers[i] = new()
+                {
+                    ILOffset = sequencePoints[i].ILOffset,
+                    LineNumber = sequencePoints[i].LineNumber,
+                    DocumentIndex = (uint)documentIndex
+                };
+            }
+
+            CORINFO_LLVM_DOCUMENT_DEBUG_INFO[] documents = new CORINFO_LLVM_DOCUMENT_DEBUG_INFO[documentPaths.Count];
+            for (int i = 0; i < documents.Length; i++)
+            {
+                // The document path may have no directory (e. g. an empty or a root path).
+                documents[i].Directory = ToPinnedUtf8String(Path.GetDirectoryName(documentPaths[i]) ?? "");
+                documents[i].FileName = ToPinnedUtf8String(Path.GetFileName(documentPaths[i]));
+            }
+
+            pInfo->DocumentCount = (uint)documents.Length;
+            pInfo->Documents = (CORINFO_LLVM_DOCUMENT_DEBUG_INFO*)GetPin(documents);
             pInfo->LineNumberCount = (uint)lineNumbers.Length;
             pInfo->SortedLineNumbers = (CORINFO_LLVM_LINE_NUMBER_DEBUG_INFO*)GetPin(lineNumbers);
             return true;
@@ -690,10 +720,17 @@ namespace Internal.JitInterface
         public CORINFO_LLVM_DEBUG_TYPE_HANDLE Type;
     }
 
+    internal unsafe struct CORINFO_LLVM_DOCUMENT_DEBUG_INFO
+    {
+        public byte* Directory;
+        public byte* FileName;
+    }
+
     internal struct CORINFO_LLVM_LINE_NUMBER_DEBUG_INFO
     {
         public uint ILOffset;
         public uint LineNumber;
+        public uint DocumentIndex; // Index into "CORINFO_LLVM_METHOD_DEBUG_INFO.Documents".
     }
 
     internal unsafe struct CORINFO_LLVM_METHOD_DECL_DEBUG_INFO
@@ -707,8 +744,8 @@ namespace Internal.JitInterface
     internal unsafe struct CORINFO_LLVM_METHOD_DEBUG_INFO
     {
         public CORINFO_LLVM_DEBUG_METHOD_DECL_HANDLE Decl;
-        public byte* Directory;
-        public byte* FileName;
+        public uint DocumentCount; // Zero if there is no line info; document 0 is the "primary" one.
+        public CORINFO_LLVM_DOCUMENT_DEBUG_INFO* Documents;
         public uint LineNumberCount;
         public CORINFO_LLVM_LINE_NUMBER_DEBUG_INFO* SortedLineNumbers;
         public uint VariableCount;
