@@ -71,7 +71,11 @@ jobs:
             image="$(sed -n 's/^CONSOLE_CI_IMAGE=//p' "$env")"
             if [[ -n "$image" ]]; then
               os="$(basename "$(dirname "$env")")"
-              entries+=("{\"os\":\"$os\",\"image\":\"$image\"}")
+              setup=false
+              if [[ -f "eng/consoles/$os/ci-setup.sh" ]]; then
+                setup=true
+              fi
+              entries+=("{\"os\":\"$os\",\"image\":\"$image\",\"setup\":$setup}")
             fi
           done
           matrix="[$(IFS=,; echo "${entries[*]}")]"
@@ -90,14 +94,26 @@ jobs:
     name: build (${{ matrix.os }})
     steps:
       - name: Install git and clang
+        if: ${{ !matrix.setup }}
         run: |
           apt-get update
           apt-get install -y --no-install-recommends ca-certificates git gnupg lsb-release software-properties-common wget cmake ninja-build python3
           wget -qO /tmp/llvm.sh https://apt.llvm.org/llvm.sh
           bash /tmp/llvm.sh "$LLVM_VERSION"
       - uses: actions/checkout@v4
+      - name: Restore the setup of the console
+        if: ${{ matrix.setup }}
+        uses: actions/cache@v4
+        with:
+          path: artifacts/console-ci/${{ matrix.os }}
+          key: console-ci-${{ matrix.os }}-${{ matrix.image }}-${{ hashFiles(format('eng/consoles/{0}/**', matrix.os), 'src/native/minipal/console/irqatomic.h') }}
+      - name: Set up the console
+        if: ${{ matrix.setup }}
+        env:
+          CONSOLE_CI_DIR: ${{ github.workspace }}/artifacts/console-ci/${{ matrix.os }}
+        run: eng/consoles/${{ matrix.os }}/ci-setup.sh
       - name: Build the runtime
-        run: LLVM_BIN="/usr/lib/llvm-$LLVM_VERSION/bin" eng/consoles/build-console-sdk.sh "${{ matrix.os }}" --runtime-only
+        run: LLVM_BIN="${LLVM_BIN:-/usr/lib/llvm-$LLVM_VERSION/bin}" eng/consoles/build-console-sdk.sh "${{ matrix.os }}" --runtime-only
       - name: Upload the runtime
         uses: actions/upload-artifact@v4
         with:
