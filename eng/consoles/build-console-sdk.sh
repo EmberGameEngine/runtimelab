@@ -8,10 +8,14 @@
 #
 # Each console has an eng/consoles/<os>/env.sh that this script sources. It checks and exports the console's SDK
 # environment and may set CONSOLE_ARCH (the runtime's architecture), MANAGED_ARCH and MANAGED_RID (the linux build
-# that the managed libraries come from); all three default to arm and linux-arm. It may also define
-# console_post_install, which is called with the SDK directory after the layout is complete.
+# that the managed libraries come from); all three default to arm and linux-arm. CONSOLE_BYTE_ORDER is big for a
+# big-endian console, whose managed libraries are built with IsBigEndian, and little by default. The script may also
+# define console_post_install, which is called with the SDK directory after the layout is complete.
 #
 # clang and the LLVM tools come from LLVM_BIN, or else from the PATH. JOBS sets the number of compile jobs.
+# FRAMEWORK_ARTIFACTS can point at the artifacts directory of a tree that built the framework assemblies: a
+# big-endian build only changes CoreLib and the runtime's private libraries, so a tree that builds only those
+# (clr.nativeaotlibs) can take the framework of a little-endian build.
 #
 # With --runtime-only, the script stops once the runtime is built and installed, without the managed libraries.
 # The build-only CI jobs (.github/workflows/nativeaot-llvm-consoles.yml) use it, in the container image that
@@ -34,6 +38,7 @@ if [[ -z "$os" || ! -f "$consoles/$os/env.sh" ]]; then
 fi
 
 CONSOLE_ARCH=arm
+CONSOLE_BYTE_ORDER=little
 MANAGED_ARCH=
 MANAGED_RID=
 # shellcheck source=/dev/null
@@ -61,7 +66,7 @@ sdk="$__CMakeBinDir/aotsdk"
 managed="${MANAGED_ARTIFACTS:-$repo/artifacts}"
 offsets="$obj/nativeaot/Runtime/Llvm/AsmOffsets.cs"
 private_libs="$managed/bin/coreclr/linux.$MANAGED_ARCH.Release/aotsdk/llvm"
-framework="$managed/bin/microsoft.netcore.app.runtime.$MANAGED_RID/Release/runtimes/$MANAGED_RID/lib/net11.0"
+framework="${FRAMEWORK_ARTIFACTS:-$managed}/bin/microsoft.netcore.app.runtime.$MANAGED_RID/Release/runtimes/$MANAGED_RID/lib/net11.0"
 crypto_project="src/libraries/System.Security.Cryptography/src/System.Security.Cryptography.csproj"
 crypto="$repo/artifacts/bin/System.Security.Cryptography/Release/net11.0-browser/System.Security.Cryptography.dll"
 
@@ -77,6 +82,9 @@ fi
 # The managed libraries must be built with the offsets of this runtime. NativeAotLlvmAsmOffsets points the
 # System.Private.CoreLib build at them, so that the offsets of a regular linux build are left alone.
 managed_build="-a $MANAGED_ARCH -os linux -c Release /p:NativeAotLlvm=true /p:NativeAotLlvmAsmOffsets=$offsets"
+if [[ "$CONSOLE_BYTE_ORDER" == big ]]; then
+  managed_build="$managed_build /p:IsBigEndian=true"
+fi
 if [[ ! -f "$private_libs/System.Private.CoreLib.dll" || "$offsets" -nt "$private_libs/System.Private.CoreLib.dll" ]]; then
   echo "error: the managed libraries were not built with the offsets of this runtime. Build them from $repo:" >&2
   echo "./build.sh clr.nativeaotlibs $managed_build" >&2
@@ -84,7 +92,8 @@ if [[ ! -f "$private_libs/System.Private.CoreLib.dll" || "$offsets" -nt "$privat
   exit 1
 fi
 if [[ ! -f "$framework/System.Runtime.dll" ]]; then
-  echo "error: $framework has no framework assemblies. Build the libs.sfx subset first (see above)." >&2
+  echo "error: $framework has no framework assemblies. Build the libs.sfx subset first (see above), or set" >&2
+  echo "FRAMEWORK_ARTIFACTS to the artifacts of a tree that built them." >&2
   exit 1
 fi
 

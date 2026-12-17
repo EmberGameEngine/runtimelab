@@ -93,7 +93,8 @@ namespace ILCompiler.DependencyAnalysis
                 {
                     currentOwningType = entry.OwningTypeHandle;
                     command |= StackTraceDataCommand.UpdateOwningType;
-                    objData.EmitInt(currentOwningType);
+                    // Read by NativePrimitiveDecoder.ReadUInt32.
+                    objData.EmitLittleEndianUInt((uint)currentOwningType);
                 }
 
                 if (currentName != entry.MethodNameHandle)

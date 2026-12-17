@@ -3372,7 +3372,7 @@ namespace Internal.JitInterface
             return kind;
         }
 
-        private void* getArrayInitializationData(CORINFO_FIELD_STRUCT_* field, uint size)
+        private void* getArrayInitializationData(CORINFO_FIELD_STRUCT_* field, uint size, uint elementSize)
         {
             var fd = HandleToObject(field);
 
@@ -3383,7 +3383,11 @@ namespace Internal.JitInterface
                 return null;
             }
 
+#if READYTORUN
             return (void*)ObjectToHandle(_compilation.GetFieldRvaData(fd));
+#else
+            return (void*)ObjectToHandle(_compilation.GetFieldRvaData(fd, (int)elementSize));
+#endif
         }
 
 #pragma warning disable CA1822 // Mark members as static

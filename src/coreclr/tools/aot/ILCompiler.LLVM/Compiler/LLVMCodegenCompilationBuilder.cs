@@ -51,6 +51,11 @@ namespace ILCompiler
                 _ryujitOptions = [.. _ryujitOptions, new("JitGcPollLoops", "1"), new("JitOrderedVolatile", "1")];
             }
             _ryujitOptions = [.. _ryujitOptions, new("JitFatPointerMask", (_context.Target.Architecture == TargetArchitecture.Wasm32 ? 1 << 31 : 2).ToString("X"))];
+            // The Jit runs on a little-endian host: constants it builds from bytes must be read in target order.
+            if (!_context.Target.IsLittleEndian)
+            {
+                _ryujitOptions = [.. _ryujitOptions, new("JitBigEndian", "1")];
+            }
             JitConfigProvider.Initialize(_context.Target, jitFlags, _ryujitOptions, _jitPath);
             _config.ValidateTarget(_context.Target);
             DependencyAnalyzerBase<NodeFactory> graph = CreateDependencyGraph(factory, new ObjectNode.ObjectNodeComparer(new CompilerComparer()));
@@ -69,7 +74,7 @@ namespace ILCompiler
             {
                 TargetArchitecture.X86 => "i686",
                 TargetArchitecture.X64 => "x86_64",
-                TargetArchitecture.ARM => target.IsWindows ? "thumbv7" : "armv7",
+                TargetArchitecture.ARM => target.IsWindows ? "thumbv7" : target.IsLittleEndian ? "armv7" : "armebv7",
                 TargetArchitecture.ARM64 => target.IsApplePlatform ? "arm64" : "aarch64",
                 TargetArchitecture.RiscV64 => "riscv64",
                 TargetArchitecture.LoongArch64 => "loongarch64",

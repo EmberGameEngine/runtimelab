@@ -84,29 +84,49 @@ namespace ILCompiler.DependencyAnalysis
             _data.Add(emit);
         }
 
+        // Multi-byte values are written in the byte order of the target.
+        private void WriteInt16(Span<byte> destination, short value)
+        {
+            if (_target.IsLittleEndian)
+                BinaryPrimitives.WriteInt16LittleEndian(destination, value);
+            else
+                BinaryPrimitives.WriteInt16BigEndian(destination, value);
+        }
+
+        private void WriteInt32(Span<byte> destination, int value)
+        {
+            if (_target.IsLittleEndian)
+                BinaryPrimitives.WriteInt32LittleEndian(destination, value);
+            else
+                BinaryPrimitives.WriteInt32BigEndian(destination, value);
+        }
+
         public void EmitShort(short emit)
         {
-            BinaryPrimitives.WriteInt16LittleEndian(_data.AppendSpan(sizeof(short)), emit);
+            WriteInt16(_data.AppendSpan(sizeof(short)), emit);
         }
 
         public void EmitUShort(ushort emit)
         {
-            BinaryPrimitives.WriteUInt16LittleEndian(_data.AppendSpan(sizeof(ushort)), emit);
+            WriteInt16(_data.AppendSpan(sizeof(ushort)), (short)emit);
         }
 
         public void EmitInt(int emit)
         {
-            BinaryPrimitives.WriteInt32LittleEndian(_data.AppendSpan(sizeof(int)), emit);
+            WriteInt32(_data.AppendSpan(sizeof(int)), emit);
         }
 
         public void EmitUInt(uint emit)
         {
-            BinaryPrimitives.WriteUInt32LittleEndian(_data.AppendSpan(sizeof(uint)), emit);
+            WriteInt32(_data.AppendSpan(sizeof(uint)), (int)emit);
         }
 
         public void EmitLong(long emit)
         {
-            BinaryPrimitives.WriteInt64LittleEndian(_data.AppendSpan(sizeof(long)), emit);
+            if (_target.IsLittleEndian)
+                BinaryPrimitives.WriteInt64LittleEndian(_data.AppendSpan(sizeof(long)), emit);
+            else
+                BinaryPrimitives.WriteInt64BigEndian(_data.AppendSpan(sizeof(long)), emit);
         }
 
         public void EmitNaturalInt(int emit)
@@ -162,8 +182,14 @@ namespace ILCompiler.DependencyAnalysis
             else
             {
                 EmitByte((byte)15);
-                EmitInt((int)emit);
+                EmitLittleEndianUInt(emit);
             }
+        }
+
+        // For the parts of compressed (NativeFormat) streams that are fixed-width: the format is little-endian.
+        public void EmitLittleEndianUInt(uint emit)
+        {
+            BinaryPrimitives.WriteUInt32LittleEndian(_data.AppendSpan(sizeof(uint)), emit);
         }
 
         public void EmitBytes(byte[] bytes)
@@ -236,7 +262,7 @@ namespace ILCompiler.DependencyAnalysis
         public void EmitShort(Reservation reservation, short emit)
         {
             int offset = ReturnReservationTicket(reservation);
-            BinaryPrimitives.WriteInt16LittleEndian(_data.AsSpan(offset), emit);
+            WriteInt16(_data.AsSpan(offset), emit);
         }
 
         public Reservation ReserveInt()
@@ -247,13 +273,13 @@ namespace ILCompiler.DependencyAnalysis
         public void EmitInt(Reservation reservation, int emit)
         {
             int offset = ReturnReservationTicket(reservation);
-            BinaryPrimitives.WriteInt32LittleEndian(_data.AsSpan(offset), emit);
+            WriteInt32(_data.AsSpan(offset), emit);
         }
 
         public void EmitUInt(Reservation reservation, uint emit)
         {
             int offset = ReturnReservationTicket(reservation);
-            BinaryPrimitives.WriteUInt32LittleEndian(_data.AsSpan(offset), emit);
+            WriteInt32(_data.AsSpan(offset), (int)emit);
         }
 
         public void AddReloc(Relocation reloc)

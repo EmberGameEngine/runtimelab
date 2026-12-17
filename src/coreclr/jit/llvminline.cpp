@@ -213,7 +213,9 @@ class RuntimeHelpers
             ir.CreateCondBr(ir.CreateICmpULE(count, llvm::ConstantInt::get(sizeType, TARGET_POINTER_SIZE == 8 ? INT32_MAX : 0x10000)),
                             valid, slow);
             ir.SetInsertPoint(valid);
-            Value* component = ir.CreateLoad(ir.getInt16Ty(), offset(mt, MethodTable_m_usComponentSize));
+            // The component size is the low half of m_uFlags, which a big-endian target stores second.
+            Value* flags = ir.CreateLoad(ir.getInt32Ty(), offset(mt, MethodTable_m_uFlags));
+            Value* component = ir.CreateTrunc(flags, ir.getInt16Ty());
             bytes = ir.CreateAdd(bytes, ir.CreateMul(count, ir.CreateZExt(component, sizeType)));
             Value* rounded = ir.CreateAdd(bytes, llvm::ConstantInt::get(sizeType, TARGET_POINTER_SIZE - 1));
             bytes = ir.CreateAnd(rounded, -TARGET_POINTER_SIZE);
@@ -302,7 +304,14 @@ class RuntimeHelpers
         auto* dirty = block(fn, "dirty");
         ir.CreateCondBr(inRange(ref, "g_ephemeral_low", "g_ephemeral_high"), card, done);
         ir.SetInsertPoint(card);
-        Value* address = tableByte(loadTable("g_card_table"), dst, Offset_LOG2_CLUMP_SIZE);
+        Value* cardByte = ir.CreateLShr(ir.CreatePtrToInt(dst, sizeType), Offset_LOG2_CLUMP_SIZE);
+        if (JitConfig.JitBigEndian() != 0)
+        {
+            // The GC reads the card table as uint32_t words with the first card in bit 0, so a
+            // big-endian target keeps the card bytes of each word in reverse order.
+            cardByte = ir.CreateXor(cardByte, sizeof(uint32_t) - 1);
+        }
+        Value* address = ir.CreateGEP(ir.getInt8Ty(), loadTable("g_card_table"), cardByte);
         ir.CreateCondBr(ir.CreateICmpEQ(ir.CreateLoad(ir.getInt8Ty(), address, true), ir.getInt8(0xff)), done, dirty);
         ir.SetInsertPoint(dirty);
         ir.CreateStore(ir.getInt8(0xff), address, true);

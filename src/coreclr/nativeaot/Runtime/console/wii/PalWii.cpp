@@ -1,0 +1,247 @@
+// Licensed to the .NET Foundation under one or more agreements.
+// The .NET Foundation licenses this file to you under the MIT license.
+
+//
+// The PAL of the Wii and the GameCube, see PalConsole.h.
+//
+// libogc has no stack bounds of its threads, no TLS and no thread-exit hooks, so this file finds the stack of a
+// thread from its frames, emulates the thread-locals (-femulated-tls) over the user field of the libogc thread, and
+// runs their destructors where a thread exits.
+//
+
+#include <sal.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+#include <malloc.h>
+#include "config.h"
+#include "gcenv.h"
+#include "gcenv.ee.h"
+
+#include <tuxedo/thread.h>
+
+#include "PalConsole.h"
+
+// The one core runs every thread that attaches.
+void PalConsoleAttachThread()
+{
+}
+
+// libogc's main thread runs on a stack of 128 KB that default_stacks.o defines, and this points to its top.
+// The symbol is weak so that a host can replace the stack; such a host sets _nativeaot_main_stack_size too.
+extern "C" void* __ppc_main_sp;
+extern "C" __attribute__((weak)) uint32_t _nativeaot_main_stack_size;
+static const size_t DefaultMainStackSize = 128 * 1024;
+// libogc's default for a thread created without a stack size.
+static const size_t DefaultThreadStackSize = 64 * 1024;
+
+// crt0 and KThreadPrepare push an 8 byte frame at the 8 byte aligned top of each stack, with a back chain of all
+// ones. Its second word is where the thread's first function saves its return address: KThreadExit for the
+// threads libogc creates, exit for the main thread. The back chain of every frame below leads to it.
+static uintptr_t* FindInitialFrame()
+{
+    uintptr_t* frame = (uintptr_t*)__builtin_frame_address(0);
+    for (int depth = 0; depth < 4096; depth++)
+    {
+        uintptr_t next = frame[0];
+        if (next == UINTPTR_MAX)
+        {
+            return frame;
+        }
+        if (next <= (uintptr_t)frame)
+        {
+            return nullptr;
+        }
+        frame = (uintptr_t*)next;
+    }
+    return nullptr;
+}
+
+bool PalConsoleGetStackBounds(void** stackLow, void** stackHigh)
+{
+    uintptr_t* initialFrame = FindInitialFrame();
+    uintptr_t top = initialFrame != nullptr
+        ? (uintptr_t)initialFrame + 2 * sizeof(uintptr_t)
+        : ALIGN_UP((uintptr_t)__builtin_frame_address(0), 1024);
+    size_t size = DefaultThreadStackSize;
+    if (top == (uintptr_t)__ppc_main_sp)
+    {
+        size = &_nativeaot_main_stack_size != nullptr ? _nativeaot_main_stack_size : DefaultMainStackSize;
+    }
+    else
+    {
+        // A thread created without a stack (pthread_create, LWP_CreateThread) has it in the block that libogc
+        // allocates for the thread, right after the thread's control block. A thread with a stack of its own
+        // keeps the default size. Both make the control block with malloc; the threads that libogc starts on a
+        // static one (KThreadPrepare) do not run managed code.
+        KThread* self = KThreadGetSelf();
+        uintptr_t stackLow = ALIGN_UP((uintptr_t)(self + 1), 8);
+        uintptr_t blockEnd = (uintptr_t)self + malloc_usable_size(self);
+        if (stackLow < top && top <= blockEnd && blockEnd - top < 16)
+        {
+            size = top - stackLow;
+        }
+    }
+    *stackHigh = (void*)top;
+    *stackLow = (void*)(top - size);
+    return true;
+}
+
+// Thread-locals are emulated on the Wii: r2 is the small data base and libogc sets up no TLS block. libgcc's
+// __emutls_get_address and __cxa_thread_atexit need pthread keys, which libogc does not implement
+// (pthread_key_create returns ENOSYS), so this keeps the variables of each thread, and the destructors that
+// __cxa_thread_atexit registers, in the user field of its libogc thread. The host and other libraries must not use
+// that field.
+struct EmuTlsObject
+{
+    size_t size;
+    size_t align;
+    uintptr_t index;
+    const void* initialValue;
+};
+
+struct ThreadDestructor
+{
+    ThreadDestructor* next;
+    void (*destructor)(void*);
+    void* object;
+};
+
+struct EmuTlsBlock
+{
+    ThreadDestructor* destructors;
+    uintptr_t count;
+    void* variables[];
+};
+
+static uintptr_t s_emuTlsCount;
+
+// libogc runs no thread-exit hooks. Instead, a thread that uses thread-locals returns from its first function to
+// ThreadExit rather than to KThreadExit: this replaces the return address in the initial frame.
+static void HookThreadExit();
+
+// Returns the thread-locals of the current thread, with room for at least the given number of variables.
+static EmuTlsBlock* GetTlsBlock(uintptr_t index)
+{
+    KThread* self = KThreadGetSelf();
+    EmuTlsBlock* block = (EmuTlsBlock*)self->user;
+    if (block == nullptr || block->count < index)
+    {
+        if (block == nullptr)
+        {
+            HookThreadExit();
+        }
+        uintptr_t oldCount = block != nullptr ? block->count : 0;
+        uintptr_t count = __atomic_load_n(&s_emuTlsCount, __ATOMIC_RELAXED) + 16;
+        block = (EmuTlsBlock*)realloc(block, sizeof(EmuTlsBlock) + count * sizeof(void*));
+        if (block == nullptr)
+        {
+            abort();
+        }
+        if (oldCount == 0)
+        {
+            block->destructors = nullptr;
+        }
+        memset(&block->variables[oldCount], 0, (count - oldCount) * sizeof(void*));
+        block->count = count;
+        self->user = block;
+    }
+    return block;
+}
+
+extern "C" void* __emutls_get_address(EmuTlsObject* object)
+{
+    uintptr_t index = __atomic_load_n(&object->index, __ATOMIC_ACQUIRE);
+    if (index == 0)
+    {
+        // A number lost to a concurrent first access is not reused.
+        uintptr_t fresh = __atomic_add_fetch(&s_emuTlsCount, 1, __ATOMIC_RELAXED);
+        index = __atomic_compare_exchange_n(&object->index, &index, fresh, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)
+            ? fresh : index;
+    }
+
+    EmuTlsBlock* block = GetTlsBlock(index);
+    void* variable = block->variables[index - 1];
+    if (variable == nullptr)
+    {
+        variable = memalign(object->align > sizeof(void*) ? object->align : sizeof(void*), object->size);
+        if (variable == nullptr)
+        {
+            abort();
+        }
+        if (object->initialValue != nullptr)
+        {
+            memcpy(variable, object->initialValue, object->size);
+        }
+        else
+        {
+            memset(variable, 0, object->size);
+        }
+        block->variables[index - 1] = variable;
+    }
+    return variable;
+}
+
+// Registers a destructor for a thread-local object, to run when the thread exits (the destructors of a thread run
+// in the reverse order of their registration).
+extern "C" int __cxa_thread_atexit(void (*destructor)(void*), void* object, void* dso)
+{
+    ThreadDestructor* entry = (ThreadDestructor*)malloc(sizeof(ThreadDestructor));
+    if (entry == nullptr)
+    {
+        return -1;
+    }
+    EmuTlsBlock* block = GetTlsBlock(0);
+    entry->destructor = destructor;
+    entry->object = object;
+    entry->next = block->destructors;
+    block->destructors = entry;
+    return 0;
+}
+
+// Runs the destructors of the thread-locals of the current thread and frees them.
+static void FreeThreadLocals()
+{
+    KThread* self = KThreadGetSelf();
+    EmuTlsBlock* block = (EmuTlsBlock*)self->user;
+    // A destructor can register another one.
+    while (block->destructors != nullptr)
+    {
+        ThreadDestructor* entry = block->destructors;
+        block->destructors = entry->next;
+        entry->destructor(entry->object);
+        free(entry);
+    }
+    for (uintptr_t i = 0; i < block->count; i++)
+    {
+        free(block->variables[i]);
+    }
+    free(block);
+    self->user = nullptr;
+}
+
+extern "C" NOINLINE __attribute__((noreturn)) void WiiThreadExit(sptr result)
+{
+    FreeThreadLocals();
+
+    // libogc 3.2.1 leaves an exiting thread the owner of the FPU (SPRG3), so the next thread to use it saves the
+    // FPU registers into the control block of the finished thread, which pthread_join has freed by then. libogc
+    // fixed this after 3.2.1 (7d4b8b3, "avoid keeping stale FPU context on thread exit").
+    PPCIrqLockByMsr();
+    if (PPCMfspr(SPRG3) == (u32)KThreadGetSelf())
+    {
+        PPCMtspr(SPRG3, 0);
+    }
+    KThreadExit(result);
+    __builtin_unreachable();
+}
+
+static void HookThreadExit()
+{
+    uintptr_t* initialFrame = FindInitialFrame();
+    if (initialFrame != nullptr && initialFrame[1] == (uintptr_t)&KThreadExit)
+    {
+        initialFrame[1] = (uintptr_t)&WiiThreadExit;
+    }
+}

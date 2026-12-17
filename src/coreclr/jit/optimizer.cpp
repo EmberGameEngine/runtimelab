@@ -3441,6 +3441,14 @@ bool Compiler::optNarrowTree(GenTree* tree, var_types srct, var_types dstt, Valu
                     return false;
                 }
 
+#ifdef TARGET_LLVM
+                // A narrower load from the same address reads the high bytes on a big-endian target.
+                if ((JitConfig.JitBigEndian() != 0) && (dstSize < genTypeSize(tree->gtType)))
+                {
+                    return false;
+                }
+#endif
+
                 /* Simply change the type of the tree */
 
                 if (doit && (dstSize <= genTypeSize(tree->gtType)))
