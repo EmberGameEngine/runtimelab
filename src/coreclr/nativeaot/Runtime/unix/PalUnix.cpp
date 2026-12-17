@@ -862,11 +862,11 @@ static void* ConsoleBackgroundThreadStart(void* argument)
 bool PalStartBackgroundWork(_In_ BackgroundCallback callback, _In_opt_ void* pCallbackContext, UInt32_BOOL highPriority)
 {
     // NAOT-LLVM: a threaded WASM build (WasmEnableThreads) starts threads with pthreads like other Unixes.
-#if defined(HOST_WASM) && !defined(FEATURE_WASM_MANAGED_THREADS)
+#if defined(HOST_WASM) && !defined(FEATURE_LLVM_MANAGED_THREADS)
     // No threads, so we can't start one
     RhFailFast();
     return false;
-#else // !HOST_WASM || FEATURE_WASM_MANAGED_THREADS
+#else // !HOST_WASM || FEATURE_LLVM_MANAGED_THREADS
     pthread_attr_t attrs;
 
     int st = pthread_attr_init(&attrs);
@@ -932,7 +932,7 @@ bool PalStartBackgroundWork(_In_ BackgroundCallback callback, _In_opt_ void* pCa
     ASSERT(st2 == 0);
 
     return st == 0;
-#endif // !HOST_WASM || FEATURE_WASM_MANAGED_THREADS
+#endif // !HOST_WASM || FEATURE_LLVM_MANAGED_THREADS
 }
 
 bool PalSetCurrentThreadName(const char* name)
@@ -1359,7 +1359,7 @@ bool PalGetMaximumStackBounds(_Out_ void** ppStackLowOut, _Out_ void** ppStackHi
     void* pStackHighOut = NULL;
     void* pStackLowOut = NULL;
 
-#if defined(HOST_WASM) && !defined(FEATURE_WASM_MANAGED_THREADS)
+#if defined(HOST_WASM) && !defined(FEATURE_LLVM_MANAGED_THREADS)
     PalGetMaximumStackBounds_SingleThreadedWasm(&pStackLowOut, &pStackHighOut);
 #elif defined(TARGET_CONSOLE)
     // NAOT-LLVM: the consoles have no pthread_getattr_np.

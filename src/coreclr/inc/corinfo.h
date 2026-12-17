@@ -2914,12 +2914,10 @@ public:
             CORINFO_METHOD_HANDLE       ftn
             ) = 0;
 
-    // Get static field data for an array. elementSize is the size of the array or span element that the data
-    // initializes: a big-endian target swaps the bytes of each element, since IL data is little-endian.
+    // Get static field data for an array
     virtual void * getArrayInitializationData(
             CORINFO_FIELD_HANDLE        field,
-            uint32_t                    size,
-            uint32_t                    elementSize
+            uint32_t                    size
             ) = 0;
 
     // Check Visibility rules.

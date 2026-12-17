@@ -367,10 +367,20 @@ else()
   add_definitions(-DTARGET_LLVM)
 endif()
 
+# NAOT-LLVM: big-endian targets (such as "armeb") take the BIGENDIAN paths of the GC and the write barriers.
+# Derived from the compiler like minipal does; s390x already defines it for its host build.
+if(CMAKE_C_BYTE_ORDER STREQUAL "BIG_ENDIAN")
+  add_definitions(-DBIGENDIAN)
+endif()
+
 add_definitions(-DFEATURE_CONSERVATIVE_GC)
 if(CLR_CMAKE_TARGET_ARCH_AMD64 OR CLR_CMAKE_TARGET_ARCH_ARM64 OR CLR_CMAKE_TARGET_ARCH_RISCV64 OR CLR_CMAKE_TARGET_ARCH_LOONGARCH64)
   add_definitions(-DFEATURE_USE_SOFTWARE_WRITE_WATCH_FOR_GC_HEAP)
   add_definitions(-DFEATURE_MANUALLY_MANAGED_CARD_BUNDLES)
+endif()
+if(CLR_CMAKE_TARGET_ARCH_WASM AND CMAKE_USE_PTHREADS)
+  # NAOT-LLVM: background GC needs write watch, and WebAssembly has no hardware write watch.
+  add_definitions(-DFEATURE_USE_SOFTWARE_WRITE_WATCH_FOR_GC_HEAP)
 endif()
 if(CLR_CMAKE_TARGET_ARCH_ARM OR CLR_CMAKE_TARGET_ARCH_WASM)
   add_definitions(-DFEATURE_64BIT_ALIGNMENT)

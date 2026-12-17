@@ -270,11 +270,6 @@ namespace ILCompiler.DependencyAnalysis
                 return new FieldRvaDataNode(key);
             });
 
-            _swappedFieldRvaDataBlobs = new NodeCache<(Internal.TypeSystem.Ecma.EcmaField, int), FieldRvaDataNode>(key =>
-            {
-                return new FieldRvaDataNode(key.Item1, key.Item2);
-            });
-
             _externFunctionSymbols = new NodeCache<Utf8String, ExternFunctionSymbolNode>((Utf8String name) =>
             {
                 return new ExternFunctionSymbolNode(name);
@@ -953,19 +948,6 @@ namespace ILCompiler.DependencyAnalysis
         public ISymbolNode FieldRvaData(Internal.TypeSystem.Ecma.EcmaField field)
         {
             return _fieldRvaDataBlobs.GetOrAdd(field);
-        }
-
-        private NodeCache<(Internal.TypeSystem.Ecma.EcmaField, int), FieldRvaDataNode> _swappedFieldRvaDataBlobs;
-
-        /// <summary>
-        /// The RVA data of a field that initializes an array or span of elements of the given size, in the byte order
-        /// of the target.
-        /// </summary>
-        public ISymbolNode FieldRvaData(Internal.TypeSystem.Ecma.EcmaField field, int elementSize)
-        {
-            if (Target.IsLittleEndian || elementSize <= 1)
-                return FieldRvaData(field);
-            return _swappedFieldRvaDataBlobs.GetOrAdd((field, elementSize));
         }
 
         private NodeCache<TypeDesc, SealedVTableNode> _sealedVtableNodes;
@@ -1713,7 +1695,7 @@ namespace ILCompiler.DependencyAnalysis
             var commonFixupsTableNode = new ExternalReferencesTableNode("CommonFixupsTable", this);
             InteropStubManager.AddToReadyToRunHeader(ReadyToRunHeader, this, commonFixupsTableNode);
             TypeMapManager.AddToReadyToRunHeader(ReadyToRunHeader, this, new ExternalReferencesTableIndex(commonFixupsTableNode, this));
-            MetadataManager.AddToReadyToRunHeader(ReadyToRunHeader, this, commonFixupsTableNode, Target.IsWasm);
+            MetadataManager.AddToReadyToRunHeader(ReadyToRunHeader, this, commonFixupsTableNode);
             MetadataManager.AttachToDependencyGraph(graph);
             TypeMapManager.AttachToDependencyGraph(graph);
             ReadyToRunHeader.Add(MetadataManager.BlobIdToReadyToRunSection(ReflectionMapBlob.CommonFixupsTable), commonFixupsTableNode);

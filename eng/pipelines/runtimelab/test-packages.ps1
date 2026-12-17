@@ -2,7 +2,7 @@
 # against them, the same way a user's project consumes them, and runs the results.
 [CmdletBinding(PositionalBinding=$false)]
 param(
-    [ValidateSet("browser","wasi","win")][string]$TargetOS = "browser",
+    [ValidateSet("browser","wasi","win","linux")][string]$TargetOS = "browser",
     [string]$Config = "Release",
     # Defaults to the packages produced by this repository's build.
     [string]$PackagesPath = $null,
@@ -30,7 +30,10 @@ if (!$IlcPackage)
     Write-Error "Microsoft.DotNet.ILCompiler.LLVM package not found in '$PackagesPath'"
 }
 $PackageVersion = $IlcPackage.BaseName.Substring("Microsoft.DotNet.ILCompiler.LLVM.".Length)
-$TargetRid = $TargetOS -eq "win" ? "win-x64" : "$TargetOS-wasm"
+# Native targets are tested on the host's own architecture.
+$HostArch = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString().ToLowerInvariant()
+$IsNative = $TargetOS -in "win", "linux"
+$TargetRid = $IsNative ? "$TargetOS-$HostArch" : "$TargetOS-wasm"
 Write-Host "Testing the $TargetRid packages of version $PackageVersion from '$PackagesPath'"
 
 # The applications are built outside of the repository's build infrastructure, with their own package cache,
@@ -64,6 +67,10 @@ New-Item -ItemType Directory -Force $WorkDir | Out-Null
 
 $Dotnet = Join-Path $RepoRoot ($IsWindows ? "dotnet.cmd" : "dotnet.sh")
 
+# NUGET_PACKAGES (which the repository's scripts can set) overrides the package folder of the NuGet.config above.
+# Every build has the same development version, so a shared cache would serve the packages of an earlier build.
+$env:NUGET_PACKAGES = Join-Path $WorkDir "packages"
+
 # A build process which stays around keeps the build tasks of the packages loaded, and with that locked:
 # the next run of this script could not remove its working directory.
 $env:MSBUILDDISABLENODEREUSE = "1"
@@ -91,7 +98,7 @@ function Test-Application([string]$SourceName, [string]$ProjectName, [string]$En
     # picked up by the default item globs of the project.
     $AppDir = Join-Path $WorkDir $SourceName
     New-Item -ItemType Directory -Force $AppDir | Out-Null
-    Copy-Item -Recurse (Join-Path $PSScriptRoot $SourceName "*") $AppDir
+    Copy-Item -Recurse -Force (Join-Path $PSScriptRoot $SourceName "*") $AppDir
 
     $PublishDir = Join-Path $WorkDir "publish" $SourceName
 
@@ -110,14 +117,14 @@ function Test-Application([string]$SourceName, [string]$ProjectName, [string]$En
             Write-Error "Publishing '$ProjectName' $($Dehydrated ? 'did not dehydrate' : 'dehydrated') its data"
         }
 
-        if ($TargetOS -eq "win")
+        if ($IsNative)
         {
             # The SDK also restores its own compiler. A successful publish can silently use that one.
             if (!(Get-ChildItem (Join-Path $AppDir 'obj') -Recurse -Filter "$ProjectName.data.bc" -File))
             {
                 Write-Error "Publishing '$ProjectName' did not produce LLVM bitcode"
             }
-            $Output = & (Join-Path $PublishDir "$ProjectName.exe") 2>&1 | ForEach-Object { "$_" }
+            $Output = & (Join-Path $PublishDir "$ProjectName$($IsWindows ? '.exe' : '')") 2>&1 | ForEach-Object { "$_" }
         }
         elseif ($TargetOS -eq "browser")
         {
@@ -156,8 +163,42 @@ function Test-Application([string]$SourceName, [string]$ProjectName, [string]$En
     }
 }
 
-# WASM has no relative pointers, so only the native targets can dehydrate data.
-$IsNative = $TargetOS -eq "win"
+# Publishes an application the way a user's project does, with extra properties, and checks which files the publish
+# directory has: the output of the linker, with the files next to it that it links.
+function Test-PublishedFiles([string]$SourceName, [string]$ProjectName, [string[]]$PublishArgs, [string[]]$ExpectedFiles)
+{
+    # Each case has a directory of its own: the intermediate output of a build with another output type must not be reused.
+    $script:PublishedFilesCase++
+    $AppDir = Join-Path $WorkDir "files-$SourceName-$($script:PublishedFilesCase)"
+    New-Item -ItemType Directory -Force $AppDir | Out-Null
+    Copy-Item -Recurse -Force (Join-Path $PSScriptRoot $SourceName "*") $AppDir
+    $PublishDir = Join-Path $WorkDir "publish" "files-$SourceName-$($ExpectedFiles -join '-')"
+
+    Push-Location $AppDir
+    try
+    {
+        & $Dotnet publish "$ProjectName.csproj" -r $TargetRid -c $AppConfig -o $PublishDir "-p:IlcLlvmPackageVersion=$PackageVersion" @PublishArgs
+        if ($LastExitCode -ne 0)
+        {
+            Write-Error "Publishing '$ProjectName' with '$PublishArgs' failed"
+        }
+        foreach ($File in $ExpectedFiles)
+        {
+            if (!(Test-Path (Join-Path $PublishDir $File)))
+            {
+                Write-Error "Publishing '$ProjectName' with '$PublishArgs' did not produce '$File'"
+            }
+        }
+        Write-Host "The $TargetRid publish of '$ProjectName' with '$PublishArgs' produced $($ExpectedFiles -join ', ')"
+    }
+    finally
+    {
+        Pop-Location
+    }
+}
+
+# WASM has no relative pointers, so only the native targets can dehydrate data. Outside of Windows they do by default.
+$DehydratesByDefault = $IsNative -and $TargetOS -ne "win"
 
 if ($Test -eq "runtime-async-test")
 {
@@ -165,16 +206,30 @@ if ($Test -eq "runtime-async-test")
 }
 else
 {
+    if (!$IsNative)
+    {
+        # PublishAot on WebAssembly, set up as docs/using-nativeaot/compiling.md describes.
+        Test-Application "smoke-test-publishaot" "PublishAotSmokeTest"
+    }
     # Native LLVM targets dehydrate data like regular NativeAOT: on Windows only when the project asks for it, which this one does.
     Test-Application "smoke-test" "SmokeTest" -Dehydrated $IsNative
     # The reflection-based JSON resolver with TrimUnusedJsonConverters.
-    Test-Application "smoke-test-json" "SmokeTestJson"
+    Test-Application "smoke-test-json" "SmokeTestJson" -Dehydrated $DehydratesByDefault
     # Server-side rendering of Razor components to HTML (HtmlRenderer), without a web server.
-    Test-Application "smoke-test-ssr" "SsrSmokeTest"
+    Test-Application "smoke-test-ssr" "SsrSmokeTest" -Dehydrated $DehydratesByDefault
     if ($IsNative)
     {
-        # Optimizing for size turns on dehydration on Windows.
+        # Optimizing for size turns on dehydration on Windows too.
         Test-Application "smoke-test-json" "SmokeTestJson" -Dehydrated $true -PublishArgs "-p:OptimizationPreference=Size"
+    }
+    if ($TargetOS -eq "browser" -or $TargetOS -eq "wasi")
+    {
+        # A shared library has the "lib" prefix unless UseNativeLibPrefix says otherwise, with its companion files.
+        $Companion = $TargetOS -eq "browser" ? @("js", "wasm") : @("wasm")
+        Test-PublishedFiles "smoke-test" "SmokeTest" @("-p:OutputType=Library", "-p:NativeLib=Shared") ($Companion | ForEach-Object { "libSmokeTest.$_" })
+        Test-PublishedFiles "smoke-test" "SmokeTest" @("-p:OutputType=Library", "-p:NativeLib=Shared", "-p:UseNativeLibPrefix=false") ($Companion | ForEach-Object { "SmokeTest.$_" })
+        # The response files of the linker are passed by path, which may have spaces.
+        Test-PublishedFiles "smoke-test" "SmokeTest" @("-p:NativeIntermediateOutputPath=obj/with space/native/") ($TargetOS -eq "browser" ? @("SmokeTest.js", "SmokeTest.wasm") : @("SmokeTest.wasm"))
     }
     if ($TargetOS -eq "browser")
     {
@@ -185,6 +240,9 @@ else
         Test-Application "smoke-test-jspi" "SmokeTestJspi" "run-in-browser.mjs"
         # The JS interop, with the application started by the JS runtime of the packages.
         Test-Application "smoke-test-js" "JsSmokeTest" "main.mjs"
+        Test-Application "smoke-test-js" "JsSmokeTest" "run-in-browser.mjs"
+        # The same, with blocking waits in Main that return to the event loop through JSPI.
+        Test-Application "smoke-test-js-jspi" "JsSmokeTestJspi" "main.mjs"
         # A request handler on Cloudflare Workers, in workerd ("npm install workerd"), when it is found.
         if ($env:WORKERD -or (Get-Command workerd -ErrorAction SilentlyContinue))
         {

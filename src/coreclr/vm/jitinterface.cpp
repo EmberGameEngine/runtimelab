@@ -4841,8 +4841,7 @@ CorInfoArrayIntrinsic CEEInfo::getArrayIntrinsicID(CORINFO_METHOD_HANDLE ftn)
 // the inline optimization (thus preserving the original behavior).
 void * CEEInfo::getArrayInitializationData(
             CORINFO_FIELD_HANDLE        field,
-            uint32_t                    size,
-            uint32_t                    elementSize
+            uint32_t                    size
             )
 {
     CONTRACTL {

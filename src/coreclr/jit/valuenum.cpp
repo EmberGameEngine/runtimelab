@@ -13280,7 +13280,9 @@ bool Compiler::fgValueNumberConstLoad(GenTreeIndir* tree)
             uint8_t buffer[maxElementSize] = {0};
             if (info.compCompHnd->getStaticFieldContent(fieldHandle, buffer, size, (int)byteOffset))
             {
-                gtTargetToHostOrder(tree->TypeGet(), buffer);
+                // TODO-LLVM: swaps the constant into host order; remove once the JIT supports a target byte order that
+                // differs from the host. See issue #394.
+                gtTargetToHostOrder(tree->TypeGet(), buffer); // NAOT-LLVM: the buffer holds target memory.
                 ValueNum vn = vnStore->VNForGenericCon(tree->TypeGet(), buffer);
                 tree->gtVNPair.SetBoth(vn);
                 return true;
@@ -13318,7 +13320,9 @@ bool Compiler::fgValueNumberConstLoad(GenTreeIndir* tree)
                 }
                 else
                 {
-                    gtTargetToHostOrder(tree->TypeGet(), buffer);
+                    // TODO-LLVM: swaps the constant into host order; remove once the JIT supports a target byte order
+                    // that differs from the host. See issue #394.
+                    gtTargetToHostOrder(tree->TypeGet(), buffer); // NAOT-LLVM: the buffer holds target memory.
                     ValueNum vn = vnStore->VNForGenericCon(tree->TypeGet(), buffer);
                     assert(!vnStore->IsVNObjHandle(vn));
                     tree->gtVNPair.SetBoth(vn);

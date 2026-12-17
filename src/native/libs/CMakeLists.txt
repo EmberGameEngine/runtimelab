@@ -16,6 +16,7 @@ include_directories(${CLR_SRC_NATIVE_DIR})
 
 set(CMAKE_INCLUDE_CURRENT_DIR ON)
 
+# TODO-LLVM: stub netdb for WASI preview 1; remove once the WASI libc has name resolution for threaded builds. See issue #411.
 # NAOT-LLVM: threaded WASI (WasmEnableThreads) is WASI preview 1, whose libc has no name resolution ("netdb.h").
 if (CLR_CMAKE_TARGET_WASI AND CLR_CMAKE_WASM_ENABLE_THREADS)
     include_directories(BEFORE ${CMAKE_CURRENT_SOURCE_DIR}/Common/wasi-threads)

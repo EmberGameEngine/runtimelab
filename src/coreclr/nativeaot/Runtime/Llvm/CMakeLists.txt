@@ -34,6 +34,9 @@ else()
     $<FILTER:$<TARGET_OBJECTS:Runtime.AsmHelpers>,INCLUDE,InteropThunksHelpers|ThunkPoolThunks>
   )
 endif()
+if(CLR_CMAKE_TARGET_WIN32 AND CLR_CMAKE_TARGET_ARCH_I386)
+  list(APPEND LLVM_RUNTIME_SOURCES AtomicLibcalls.cpp MsvcX86Math.cpp)
+endif()
 list(APPEND LLVM_RUNTIME_SOURCES
   ${NATIVEAOT_RUNTIME_DIR}/AsmOffsetsVerify.cpp
   ${LLVM_SHARED_SOURCES}

@@ -47,6 +47,7 @@ namespace ILCompiler
             protected override int GetKeyHashCode(EcmaModule key) => key.GetHashCode();
             protected override int GetValueHashCode(ModuleCycleInfo value) => value.Module.GetHashCode();
 
+            // TODO-LLVM: serializes the creation of a value per hashtable; remove once the upstream hashtable user does not repeat the walk. See issue #407.
             // NAOT-LLVM: LockFreeReaderHashtable may call CreateValueFromKey on several threads at once for the same key and
             // keeps one of the results. Building the cycle info walks every generic type and method of a whole module, so
             // build each module only once and let the other threads wait for it, instead of repeating the walk per thread.

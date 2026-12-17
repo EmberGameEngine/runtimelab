@@ -256,7 +256,7 @@ void GenTree::InitNodeSize()
     GenTree::s_gtNodeSizes[GT_QMARK]         = TREE_NODE_SZ_LARGE;
     GenTree::s_gtNodeSizes[GT_INTRINSIC]     = TREE_NODE_SZ_LARGE;
     GenTree::s_gtNodeSizes[GT_ALLOCOBJ]      = TREE_NODE_SZ_LARGE;
-#if defined(TARGET_WASM) && defined(FEATURE_HW_INTRINSICS) // NAOT-LLVM: no HW intrinsics for TARGET_LLVM.
+#ifdef TARGET_WASM
     GenTree::s_gtNodeSizes[GT_HWINTRINSIC]   = TREE_NODE_SZ_LARGE;
 #endif
 #if USE_HELPERS_FOR_INT_DIV
@@ -1028,7 +1028,7 @@ bool GenTree::NeedsConsecutiveRegisters() const
 }
 #endif
 
-#if defined(TARGET_WASM) && defined(FEATURE_HW_INTRINSICS) // NAOT-LLVM: no HW intrinsics for TARGET_LLVM.
+#ifdef TARGET_WASM
 //-----------------------------------------------------------------------------------
 // GetImmOp: Get the single immediate operand of this hardware intrinsic node.
 //
@@ -5567,6 +5567,8 @@ bool Compiler::gtCanSwapOrder(GenTree* firstNode, GenTree* secondNode)
 }
 
 #ifdef TARGET_LLVM
+// TODO-LLVM: copy of CodeGen::genCreateAddrMode, kept in sync by hand; remove once address mode marking is
+// skipped for LLVM or the upstream implementation is shared. See issue #35.
 bool genCreateAddrMode(Compiler* compiler,
                        GenTree*  addr,
                        bool      fold,
@@ -10388,32 +10390,6 @@ GenTree* Compiler::gtNewOneConNode(var_types type, var_types simdBaseType /* = T
             unreached();
         }
     }
-}
-
-//------------------------------------------------------------------------
-// gtTargetToHostOrder:
-//   Convert a scalar read from target memory to host byte order, in place.
-//
-// Parameters:
-//   type  - The type of the value
-//   value - Pointer to the value
-//
-// Notes:
-//   NAOT-LLVM: getStaticFieldContent and getObjectContent return the target's
-//   memory, so on a big-endian target the bytes of a number are reversed for the
-//   host. Object handles are host values and vectors stay byte images.
-//
-void Compiler::gtTargetToHostOrder(var_types type, uint8_t* value)
-{
-#ifdef TARGET_LLVM
-    if ((JitConfig.JitBigEndian() != 0) && varTypeIsArithmetic(type))
-    {
-        for (unsigned i = 0, j = genTypeSize(type) - 1; i < j; i++, j--)
-        {
-            std::swap(value[i], value[j]);
-        }
-    }
-#endif // TARGET_LLVM
 }
 
 //------------------------------------------------------------------------

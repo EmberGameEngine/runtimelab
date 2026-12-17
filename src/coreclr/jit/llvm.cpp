@@ -2,6 +2,7 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 #include "llvm.h"
+#include "phase.h"
 
 // TODO-LLVM-Upstream: figure out how to fix these warnings in LLVM headers.
 #pragma warning(push)
@@ -55,6 +56,7 @@ size_t HelperFuncInfo::GetSigArgCount(unsigned* callArgCount) const
     {
         // TODO-LLVM: it would be nice to get rid of this case once/if we integrate into
         // upstream by using distinct helpers for the two flavors of READYTORUN_DELEGATE_CTOR.
+        // See issue #33.
         assert(callArgCount != nullptr);
         return *callArgCount;
     }
@@ -73,8 +75,34 @@ bool Compiler::IsHfa(CORINFO_CLASS_HANDLE hClass) { return false; }
 var_types Compiler::GetHfaType(CORINFO_CLASS_HANDLE hClass) { return TYP_UNDEF; }
 unsigned Compiler::GetHfaCount(CORINFO_CLASS_HANDLE hClass) { return 0; }
 
+//------------------------------------------------------------------------
+// gtTargetToHostOrder:
+//   Convert a scalar read from target memory to host byte order, in place.
+//
+// Parameters:
+//   type  - The type of the value
+//   value - Pointer to the value
+//
+// Notes:
+//   getStaticFieldContent and getObjectContent return the target's memory,
+//   so on a big-endian target the bytes of a number are reversed for the
+//   host. Object handles are host values and vectors stay byte images.
+//
+// TODO-LLVM: swaps constants read from target memory into host order; remove once the JIT supports a target byte order
+// that differs from the host. See issue #394.
+void Compiler::gtTargetToHostOrder(var_types type, uint8_t* value)
+{
+    if ((JitConfig.JitBigEndian() != 0) && varTypeIsArithmetic(type))
+    {
+        for (unsigned i = 0, j = genTypeSize(type) - 1; i < j; i++, j--)
+        {
+            std::swap(value[i], value[j]);
+        }
+    }
+}
+
 Llvm::Llvm(Compiler* compiler)
-    : m_pEECorInfo(*((void**)compiler->info.compCompHnd + 1)) // TODO-LLVM: hack. CorInfoImpl* is the first field of JitInterfaceWrapper.
+    : m_pEECorInfo(*((void**)compiler->info.compCompHnd + 1)) // TODO-LLVM: hack. CorInfoImpl* is the first field of JitInterfaceWrapper. Remove once these are JIT-EE methods. See issue #397.
     , m_context(GetSingleThreadedCompilationContext())
     , _compiler(compiler)
     , m_info(&compiler->info)
@@ -214,7 +242,7 @@ bool Llvm::helperCallMayVirtuallyUnwind(CorInfoHelpFunc helperFunc) const
 // to avoid multiple compilations disagreeing due to the implicit byref<->
 // nint conversions.
 //
-// TODO-LLVM: communicate (at least) the signature through a Jit-EE API.
+// TODO-LLVM: communicate (at least) the signature through a Jit-EE API. See issue #33.
 //
 // Arguments:
 //    helperFunc - The helper func
@@ -721,6 +749,8 @@ CORINFO_GENERIC_HANDLE Llvm::getSymbolHandleForClassToken(mdToken token)
     return CORINFO_GENERIC_HANDLE(typeSymbolHandle);
 }
 
+// TODO-LLVM: LLVM-specific EE queries go through a private callback table instead of the JIT-EE interface;
+// remove once they are JIT-EE methods. See issue #397.
 template <EEApiId Func, typename TReturn, typename... TArgs>
 TReturn CallEEApi(TArgs... args)
 {
@@ -757,6 +787,11 @@ bool Llvm::GetSignatureForMethodSymbol(CORINFO_GENERIC_HANDLE symbolHandle, CORI
 void Llvm::AddCodeReloc(void* handle)
 {
     CallEEApi<EEAI_AddCodeReloc, void>(m_pEECorInfo, handle);
+}
+
+int Llvm::GetSymbolOffset(void* handle)
+{
+    return CallEEApi<EEAI_GetSymbolOffset, int>(m_pEECorInfo, handle);
 }
 
 Llvm::NativeCallInfo Llvm::getNativeCallInfo(GenTreeCall* call)
@@ -834,6 +869,34 @@ CORINFO_GENERIC_HANDLE Llvm::GetPreciseVirtualUnwindInfo(
 bool Llvm::IsVirtualUnwindFrameVisible()
 {
     return CallEEApi<EEAI_IsVirtualUnwindFrameVisible, bool>(m_pEECorInfo);
+}
+
+//------------------------------------------------------------------------
+// GetArrayInitializationData: Get the static data of an RVA field that
+// initializes an array or a span.
+//
+// Arguments:
+//    field       - The RVA field
+//    size        - The size of the data
+//    elementSize - The size of an element of the array or span
+//
+// Return Value:
+//    The data symbol, or "nullptr" if the data cannot be used.
+//
+// Notes:
+//    IL data is little-endian, so a big-endian target gets a copy with the
+//    bytes of each element reversed.
+//
+// TODO-LLVM: a fork EE API for swapped array data; remove once the JIT-EE interface or ILC provides array data in the
+// target byte order. See issue #395.
+void* Llvm::GetArrayInitializationData(CORINFO_FIELD_HANDLE field, unsigned size, unsigned elementSize)
+{
+    if (JitConfig.JitBigEndian() == 0)
+    {
+        return m_info->compCompHnd->getArrayInitializationData(field, size);
+    }
+
+    return CallEEApi<EEAI_GetArrayInitializationData, void*>(m_pEECorInfo, field, size, elementSize);
 }
 
 bool Llvm::IsStackTraceCallSiteTrackingEnabled()
@@ -1215,6 +1278,14 @@ static bool FinishSingleThreadedCompilation(SingleThreadedCompilationContext* co
     return true;
 }
 
+SingleThreadedCompilationContext::~SingleThreadedCompilationContext()
+{
+    for (auto* const node : decltype(StructDescMap)::KeyValueIteration(&StructDescMap))
+    {
+        delete node->GetValue();
+    }
+}
+
 extern "C" DLLEXPORT int registerLlvmCallbacks(void** jitImports, void** jitExports)
 {
     assert((jitImports != nullptr) && (jitImports[EEAI_Count] == (void*)0x1234));
@@ -1237,4 +1308,57 @@ extern "C" DLLEXPORT int registerLlvmCallbacks(void** jitImports, void** jitExpo
     }
 
     return 1;
+}
+
+//------------------------------------------------------------------------
+// compCompileLlvm: Run the LLVM backend, which replaces the phases of the
+// other targets after rationalization.
+//
+void Compiler::compCompileLlvm()
+{
+    assert(m_llvm != nullptr);
+    if (compIsAsync())
+    {
+        // The async transformation is target-independent; it must run before lowering so that the state it
+        // saves and restores is still expressed in terms of locals, not shadow stack slots.
+        DoPhase(this, PHASE_ASYNC, &Compiler::TransformAsync);
+
+        if (m_llvm->NeedsSingleEntryTryRegions())
+        {
+            // Resumption enters the try regions enclosing a suspension point from the side.
+            DoPhase(this, PHASE_WASM_REPAIR_TRY_ENTRIES, &Compiler::fgWasmRepairTryEntries);
+        }
+    }
+
+    DoPhase(this, PHASE_LOWER_LLVM, [this]() {
+        m_llvm->Lower();
+    });
+
+    if (opts.OptimizationEnabled())
+    {
+        DoPhase(this, PHASE_DFS_BLOCKS3, &Compiler::fgDfsBlocksAndRemove);
+        DoPhase(this, PHASE_COMPUTE_DOMINATORS, &Compiler::fgComputeDominators);
+
+        DoPhase(this, PHASE_BUILD_SSA, [this]() {
+            lvaComputeRefCounts(/* isRecompute */ true, /* setSlotNumbers */ false);
+            fgSsaBuild();
+        });
+    }
+
+    DoPhase(this, PHASE_ADD_VIRTUAL_UNWIND_FRAME, [this]() {
+        return m_llvm->AddVirtualUnwindFrame();
+    });
+
+    DoPhase(this, PHASE_ALLOCATE_SHADOW_STACK, [this]() {
+        m_llvm->Allocate();
+    });
+
+    // The common phase checks and dumps are no longer relevant past this point.
+    //
+    activePhaseChecks = PhaseChecks::CHECK_NONE;
+    activePhaseDumps  = PhaseDumps::DUMP_NONE;
+
+    DoPhase(this, PHASE_BUILD_LLVM, [this]() {
+        m_llvm->Compile();
+    });
 }

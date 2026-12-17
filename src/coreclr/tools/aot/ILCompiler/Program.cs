@@ -135,6 +135,9 @@ namespace ILCompiler
             SharedGenericsMode genericsMode = SharedGenericsMode.CanonicalReferenceTypes;
 
             var simdVectorLength = instructionSetSupport.GetVectorTSimdVector();
+            // TODO-LLVM: sets the byte order from the architecture token; remove once ILC and the type system support
+            // big-endian targets. See issue #395.
+            // NAOT-LLVM: "armeb" is 32-bit ARM with big-endian data, which only the LLVM code generator supports.
             var targetDetails = new TargetDetails(targetArchitecture, targetOS, targetAbi, simdVectorLength, isLlvmCodegen)
             {
                 IsLittleEndian = !Helpers.IsBigEndianArchitecture(Get(_command.TargetArchitecture))
@@ -503,7 +506,9 @@ namespace ILCompiler
             MetadataManagerOptions metadataOptions = default;
             if (Get(_command.Dehydrate))
             {
-                // DehydratedDataNode reads relocation addends in host order.
+                // TODO-LLVM: rejects dehydration on big-endian targets; remove once ILC and the type system support
+                // big-endian targets. See issue #395.
+                // NAOT-LLVM: DehydratedDataNode reads relocation addends in host order.
                 if (!typeSystemContext.Target.IsLittleEndian)
                     throw new CommandLineException("Dehydration is not supported on big-endian targets.");
                 metadataOptions |= MetadataManagerOptions.DehydrateData;
@@ -899,8 +904,11 @@ namespace ILCompiler
 
         private T Get<T>(Option<T> option) => _command.Result.GetValue(option);
 
-        private static int Main(string[] args) =>
-            new ILCompilerRootCommand(args)
+        private static int Main(string[] args)
+        {
+            EnableFailFastOnInternalFault(); // NAOT-LLVM
+
+            return new ILCompilerRootCommand(args)
                 .UseVersion()
                 .UseExtendedHelp(ILCompilerRootCommand.PrintExtendedHelp)
                 .Parse(args, new()
@@ -911,5 +919,6 @@ namespace ILCompiler
                 {
                     EnableDefaultExceptionHandler = false
                 });
+        }
     }
 }

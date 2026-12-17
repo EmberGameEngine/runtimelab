@@ -16,6 +16,28 @@
 
 #include "VirtualUnwind.h"
 
+#if defined(HOST_X86) && defined(_MSC_VER)
+// The interop thunk helpers in i386/InteropThunksHelpers.asm are fastcall without arguments. Managed code calls
+// them as runtime imports with the C convention; only the decorated names differ.
+#pragma comment(linker, "/alternatename:_RhGetCommonStubAddress=@RhGetCommonStubAddress@0")
+#pragma comment(linker, "/alternatename:_RhGetCurrentThunkContext=@RhGetCurrentThunkContext@0")
+
+// Its include file also declares helpers of the RyuJIT runtime that the thunk helpers never call. Their names
+// differ in the LLVM model, so resolve them to a failure instead.
+extern "C" void __cdecl RhpLlvmUnusedAsmHelper()
+{
+    RhFailFast();
+}
+#pragma comment(linker, "/alternatename:@DivInt64Internal_FCall@16=_RhpLlvmUnusedAsmHelper")
+#pragma comment(linker, "/alternatename:@RhDebugBreak@0=_RhpLlvmUnusedAsmHelper")
+#pragma comment(linker, "/alternatename:@RhHandleGet@4=_RhpLlvmUnusedAsmHelper")
+#pragma comment(linker, "/alternatename:@RhpGcSafeZeroMemory@8=_RhpLlvmUnusedAsmHelper")
+#pragma comment(linker, "/alternatename:RhExceptionHandling_FailedAllocation=_RhpLlvmUnusedAsmHelper")
+#pragma comment(linker, "/alternatename:RhRethrow=_RhpLlvmUnusedAsmHelper")
+#pragma comment(linker, "/alternatename:RhThrowEx=_RhpLlvmUnusedAsmHelper")
+#pragma comment(linker, "/alternatename:RhThrowHwEx=_RhpLlvmUnusedAsmHelper")
+#endif
+
 void* Thread::GetShadowStackBottom()
 {
     ASSERT(m_pShadowStackBottom != nullptr);

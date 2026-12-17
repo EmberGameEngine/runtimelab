@@ -23,7 +23,15 @@ internal static class Program
     // Keep this library out of the direct P/Invoke list. A native LLVM build must
     // resolve it lazily, then reuse the fixup cell on the second invocation.
     [DllImport("SmokeTestNative", EntryPoint = "GetCurrentProcessId", ExactSpelling = true)]
-    private static extern uint GetProcessId();
+    private static extern uint GetCurrentProcessId();
+
+    [DllImport("SmokeTestNative", EntryPoint = "getpid", ExactSpelling = true)]
+    private static extern int getpid();
+
+    private static uint GetProcessId() => OperatingSystem.IsWindows() ? GetCurrentProcessId() : (uint)getpid();
+
+    // Native LLVM targets (Windows, Linux, ...), as opposed to WebAssembly.
+    private static bool IsNative => !OperatingSystem.IsBrowser() && !OperatingSystem.IsWasi();
 
 #if NATIVE_LLVM
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
@@ -55,11 +63,13 @@ internal static class Program
         Console.WriteLine($"Hello from NativeAOT-LLVM on {Environment.Version} ({RuntimeInformationText()})");
 
         Check(!RuntimeFeature.IsDynamicCodeSupported, "dynamic code must not be supported");
-        if (OperatingSystem.IsWindows())
+        if (IsNative)
         {
             Check(RuntimeFeature.IsMultithreadingSupported, "native threading");
 #if NATIVE_LLVM
             CheckThunkGrowth();
+            // The LLVM code generation model must not leak WebAssembly into the target's description.
+            Check(RuntimeInformation.ProcessArchitecture == Architecture.X64 && IntPtr.Size == 8, "native LLVM targets report their real architecture");
 #endif
             int resolutions = 0;
             NativeLibrary.SetDllImportResolver(typeof(Program).Assembly, (name, _, _) =>
@@ -67,7 +77,7 @@ internal static class Program
                 if (name != "SmokeTestNative")
                     return IntPtr.Zero;
                 resolutions++;
-                return NativeLibrary.Load("kernel32.dll");
+                return NativeLibrary.Load(OperatingSystem.IsWindows() ? "kernel32.dll" : "libc.so.6");
             });
             Check(GetProcessId() == Environment.ProcessId && GetProcessId() == Environment.ProcessId && resolutions == 1, "lazy P/Invoke");
             Check(System.Globalization.CultureInfo.GetCultureInfo("nl-NL").NumberFormat.NumberDecimalSeparator == ",", "globalization");
@@ -103,7 +113,7 @@ internal static class Program
         }
         Check(finallyCount == 2, "exception handling");
 
-        if (!OperatingSystem.IsWindows())
+        if (!IsNative)
         {
             bool threadStartThrew = false;
             try

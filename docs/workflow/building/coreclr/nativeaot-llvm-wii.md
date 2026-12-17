@@ -22,7 +22,7 @@ The calling conventions differ where ILC lowers aggregates for ARM: a structure 
 
 ## Build the SDK
 
-The JIT and ILC must come from the same tree, since big-endian support changed the JIT-EE interface (`getArrayInitializationData` takes the element size). To build them and the SDK, run the following from the repository root.
+The JIT and ILC must come from the same tree, since the JIT asks ILC for byte-swapped array data through a fork-only JIT-EE entry (`EEAI_GetArrayInitializationData`). To build them and the SDK, run the following from the repository root.
 
 ```bash
 # The LLVM JIT and jitinterface (configure once with eng/native/gen-buildsys.sh and -DCLR_CMAKE_BUILD_LLVM_JIT=1)

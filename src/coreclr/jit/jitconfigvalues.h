@@ -913,13 +913,19 @@ RELEASE_CONFIG_INTEGER(JitVerifyLlvmIR, "JitVerifyLlvmIR", 0)
 RELEASE_CONFIG_INTEGER(JitCheckLlvmIR, "JitCheckLlvmIR", 0)
 RELEASE_CONFIG_INTEGER(JitRunLssaTests, "JitRunLssaTests", 0)
 RELEASE_CONFIG_INTEGER(JitGcStress, "JitGcStress", 0)
+// Store null to shadow stack slots of spilled GC values that are dead at a safe point, so that conservative
+// scanning does not keep them alive. Off by default: it costs ~1.8% code size (Blazor template, brotli).
+RELEASE_CONFIG_INTEGER(JitClearDeadShadowSlots, "JitClearDeadShadowSlots", 0)
 // NAOT-LLVM: ILC selects the tag by target platform, which cannot be inferred from JIT bitness.
+// TODO-LLVM: remove once the EE reports the function pointer tag through the JIT-EE interface. See issue #406.
 RELEASE_CONFIG_INTEGER(JitFatPointerMask, "JitFatPointerMask", 2)
 // Give volatile accesses acquire/release ordering and make memory barriers full fences.
 RELEASE_CONFIG_INTEGER(JitOrderedVolatile, "JitOrderedVolatile", 0)
 // Poll for a GC suspension on every loop back edge, for threads that cannot be hijacked.
 RELEASE_CONFIG_INTEGER(JitGcPollLoops, "JitGcPollLoops", 0)
-// The target is big-endian: the host-built JIT must not assume host byte order for target data.
+// TODO-LLVM: a run-time switch for the target byte order; remove once the JIT supports a target byte order that differs
+// from the host. See issue #394.
+// NAOT-LLVM: the target is big-endian: the host-built JIT must not assume host byte order for target data.
 RELEASE_CONFIG_INTEGER(JitBigEndian, "JitBigEndian", 0)
 
 CONFIG_STRING(JitDumpSymbol, "JitDumpSymbol")

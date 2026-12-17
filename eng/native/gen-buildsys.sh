@@ -94,6 +94,7 @@ cmake_extra_defines_wasm=()
 if [[ "$host_arch" == "wasm" ]]; then
     . "$scriptroot"/../wasm/wasm-tool-cache.sh
     if [[ "$target_os" == "browser" ]]; then
+        # TODO-LLVM: EMSDK_PATH is taken from the EMSDK variable of a regular emsdk installation; remove once the provisioned Emscripten SDK is used. See issue #408.
         EMSDK_PATH=$EMSDK
         if [[ -z "$EMSDK_PATH" ]]; then
             if EMSDK_PATH="$(wasm_tool_cache_dir emscripten "$reporoot"/src/mono/browser/emscripten-version.txt "$reporoot")"; then
@@ -118,6 +119,7 @@ if [[ "$host_arch" == "wasm" ]]; then
             fi
         fi
         wasi_toolchain="${WASI_SDK_PATH}/share/cmake/wasi-sdk-p2.cmake"
+        # TODO-LLVM: swaps in our threads toolchain; remove once the WASI SDK's threads toolchain works. See issue #411.
         # NAOT-LLVM: a threaded build (WasmEnableThreads) needs the shared memory toolchain (wasm32-wasip1-threads).
         if [[ "${__UnprocessedCMakeArgs[*]}" == *USE_PTHREADS=1* || "${__UnprocessedCMakeArgs[*]}" == *WASM_ENABLE_THREADS=1* ]]; then
             wasi_toolchain="$scriptroot/wasi-sdk-p1-threads.cmake"

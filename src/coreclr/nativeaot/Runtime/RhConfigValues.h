@@ -17,6 +17,7 @@ RETAIL_CONFIG_VALUE(gcServer)
 #if !defined(TARGET_LLVM)
 RETAIL_CONFIG_VALUE(gcConservative)         // Enables conservative stack reporting
 #else
+// TODO-LLVM: conservative stack reporting by default; remove once the GC scan of the shadow stack is precise. See issue #82.
 RETAIL_CONFIG_VALUE_WITH_DEFAULT(gcConservative, 1) // LLVM targets must use conservative stack reporting for now
 #endif
 

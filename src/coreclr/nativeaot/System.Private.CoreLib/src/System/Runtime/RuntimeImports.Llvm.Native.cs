@@ -8,18 +8,28 @@ namespace System.Runtime
 {
     internal static partial class RuntimeImports
     {
-        // ThunksMapping and the Apple assembly templates use the platform's F_CALL_CONV.
+        // ThunksMapping and the Apple assembly templates use the platform's F_CALL_CONV (fastcall on
+        // Windows x86, which also decorates the names of the helpers without arguments).
         // These helpers only return sizes or translate addresses within an existing mapping.
         [LibraryImport(RuntimeLibrary)]
         [SuppressGCTransition]
+#if TARGET_X86 && TARGET_WINDOWS
+        [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvFastcall) })]
+#endif
         internal static partial int RhpGetNumThunkBlocksPerMapping();
 
         [LibraryImport(RuntimeLibrary)]
         [SuppressGCTransition]
+#if TARGET_X86 && TARGET_WINDOWS
+        [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvFastcall) })]
+#endif
         internal static partial int RhpGetNumThunksPerBlock();
 
         [LibraryImport(RuntimeLibrary)]
         [SuppressGCTransition]
+#if TARGET_X86 && TARGET_WINDOWS
+        [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvFastcall) })]
+#endif
         internal static partial int RhpGetThunkSize();
 
         [LibraryImport(RuntimeLibrary)]
@@ -38,6 +48,9 @@ namespace System.Runtime
 
         [LibraryImport(RuntimeLibrary)]
         [SuppressGCTransition]
+#if TARGET_X86 && TARGET_WINDOWS
+        [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvFastcall) })]
+#endif
         internal static partial int RhpGetThunkBlockSize();
     }
 }

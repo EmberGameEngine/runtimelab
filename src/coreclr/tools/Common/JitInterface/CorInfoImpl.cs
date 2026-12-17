@@ -1363,6 +1363,8 @@ namespace Internal.JitInterface
                 return CorInfoInline.INLINE_FAIL;
             }
 
+            // TODO-LLVM: needed by the unboxing thunk target tables and the method-level stack trace data; remove once the runtime does not
+            // depend on code addresses for these. See issue #399.
             // NAOT-LLVM: the targets of unboxing thunks must have bodies of their own. Both the portable mapping
             // from the thunks to their targets and the stack trace metadata (thunks do not have it) rely on this.
             if (_compilation.TypeSystemContext.Target.IsWasm && _compilation.TypeSystemContext.IsSpecialUnboxingThunk(MethodBeingCompiled))
@@ -3372,7 +3374,7 @@ namespace Internal.JitInterface
             return kind;
         }
 
-        private void* getArrayInitializationData(CORINFO_FIELD_STRUCT_* field, uint size, uint elementSize)
+        private void* getArrayInitializationData(CORINFO_FIELD_STRUCT_* field, uint size)
         {
             var fd = HandleToObject(field);
 
@@ -3383,11 +3385,7 @@ namespace Internal.JitInterface
                 return null;
             }
 
-#if READYTORUN
             return (void*)ObjectToHandle(_compilation.GetFieldRvaData(fd));
-#else
-            return (void*)ObjectToHandle(_compilation.GetFieldRvaData(fd, (int)elementSize));
-#endif
         }
 
 #pragma warning disable CA1822 // Mark members as static
@@ -4859,6 +4857,7 @@ namespace Internal.JitInterface
 
             TargetArchitecture targetArchitecture = _compilation.TypeSystemContext.Target.Architecture;
 
+            // TODO-LLVM: LLVM codegen reports no platform instruction sets; remove once native targets pick a baseline ISA like RyuJIT NativeAOT. See issue #318.
             // NAOT-LLVM: LLVM codegen supports no platform instruction sets, even for architectures that have a baseline.
             if (!_compilation.TypeSystemContext.Target.IsLlvmCodegen)
             {

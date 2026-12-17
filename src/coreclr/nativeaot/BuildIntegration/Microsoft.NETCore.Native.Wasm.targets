@@ -89,6 +89,8 @@ The .NET Foundation licenses this file to you under the MIT license.
       <DirectPInvoke Include="libSystem.Native" />
       <!-- NAOT-LLVM: as on the other Unix targets. Brotli and zstd are not part of the WebAssembly build of the library. -->
       <DirectPInvoke Include="libSystem.IO.Compression.Native" />
+      <!-- NAOT-LLVM: implemented by "NaotLocale.lib.js" when the JS runtime ("DotNetJsApi.targets") is not linked. -->
+      <DirectPInvoke Include="libSystem.Native.Browser!SystemJS_GetLocaleInfo" Condition="'$(_targetOS)' == 'browser' and '$(DotNetJsApi)' != 'true'" />
     </ItemGroup>
 
     <ItemGroup Condition="'$(_targetOS)' == 'wasi'">
@@ -111,7 +113,7 @@ The .NET Foundation licenses this file to you under the MIT license.
 
   <UsingTask TaskName="OptimizeWasmModule" AssemblyFile="$(IlcBuildTasksPath)" />
 
-  <Target Name="_PrepareOptimizeWasmModule" BeforeTargets="LinkNativeLlvm"
+  <Target Name="_PrepareOptimizeWasmModule" BeforeTargets="_PrepareLinkNativeLlvm"
           Condition="'$(WasmOptimizeModule)' == 'true' and '$(_targetOS)' == 'browser' and '$(NativeLib)' != 'Static'">
     <PropertyGroup>
       <_WasmOptimizeModuleWithStackTraces Condition="'$(StackTraceSupport)' != 'false'">true</_WasmOptimizeModuleWithStackTraces>
@@ -123,7 +125,7 @@ The .NET Foundation licenses this file to you under the MIT license.
   </Target>
 
   <Target Name="OptimizeWasmModule" AfterTargets="LinkNativeLlvm"
-          Condition="'$(WasmOptimizeModule)' == 'true' and '$(_targetOS)' == 'browser' and '$(NativeLib)' != 'Static'">
+          Condition="'$(_LinkNativeLlvmRan)' == 'true' and '$(WasmOptimizeModule)' == 'true' and '$(_targetOS)' == 'browser' and '$(NativeLib)' != 'Static'">
     <PropertyGroup>
       <_WasmModuleToOptimize>$([System.IO.Path]::ChangeExtension('$(NativeBinary)', '.wasm'))</_WasmModuleToOptimize>
       <_WasmOpt>$(_NativeWasmSdkBinPath)wasm-opt$(_HostToolExeExt)</_WasmOpt>

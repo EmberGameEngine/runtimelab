@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 
 using ILCompiler.DependencyAnalysis;
@@ -51,6 +52,8 @@ namespace ILCompiler
                 _ryujitOptions = [.. _ryujitOptions, new("JitGcPollLoops", "1"), new("JitOrderedVolatile", "1")];
             }
             _ryujitOptions = [.. _ryujitOptions, new("JitFatPointerMask", (_context.Target.Architecture == TargetArchitecture.Wasm32 ? 1 << 31 : 2).ToString("X"))];
+            // TODO-LLVM: tells the JIT the byte order through a run-time switch; remove once the JIT supports a target
+            // byte order that differs from the host. See issue #394.
             // The Jit runs on a little-endian host: constants it builds from bytes must be read in target order.
             if (!_context.Target.IsLittleEndian)
             {
@@ -139,11 +142,24 @@ namespace ILCompiler
                 return;
             }
 
-            string layout = CorInfoImpl.JitGetDataLayout(Target, _defaultTriple);
+            ValidateDataLayout(target, CorInfoImpl.JitGetDataLayout(Target, _defaultTriple));
+        }
+
+        // Checks the data layout that LLVM reports for "Target" against the options and the ILC target.
+        internal void ValidateDataLayout(TargetDetails target, string layout)
+        {
             if (DataLayout != null && DataLayout != layout)
                 throw new ArgumentException($"Incompatible DataLayout for LLVM target '{Target}'. Expected '{layout}'.");
+            // ILC lays out data in the byte order of its target, so LLVM must compile for the same order. This rejects
+            // Windows with "armeb" (Windows ARM is little-endian only) and a "Target" option of the other byte order.
+            if (IsBigEndianDataLayout(layout) == target.IsLittleEndian)
+                throw new ArgumentException($"LLVM target '{Target}' does not match the byte order of the ILC target " +
+                    $"({(target.IsLittleEndian ? "little" : "big")}-endian).");
             DataLayout = layout;
         }
+
+        // The "E" specification selects big-endian; without it, a data layout is little-endian.
+        internal static bool IsBigEndianDataLayout(string layout) => layout.Split('-').Contains("E");
 
         internal void SetOptions(IEnumerable<KeyValuePair<string, string>> options)
         {
@@ -186,6 +202,13 @@ namespace ILCompiler
                             throw new ArgumentException("LLVM module count must be positive");
                         }
                         break;
+                    case "LlvmThunkPoolSize":
+                        ThunkPoolSize = int.Parse(value, CultureInfo.InvariantCulture);
+                        if (ThunkPoolSize < 1)
+                        {
+                            throw new ArgumentException("The LLVM thunk pool size must be positive");
+                        }
+                        break;
                     case "ObjectWriter":
                         UseLlvmIrObjectWriter = value switch
                         {
@@ -207,6 +230,9 @@ namespace ILCompiler
         public CorInfoLlvmEHModel ExceptionHandlingModel { get; private set; }
 
         public bool PartitionByMethod { get; private set; }
+
+        // The number of thunks in each thunk pool (one pool per thunk target). Pools cannot grow at run time.
+        public int ThunkPoolSize { get; private set; } = LlvmThunkPoolNode.DefaultThunkCount;
 
         // The number of modules (more precisely, the number of groups of types that the methods are split into). Many
         // small modules let the native build recompile only the ones that an edit changed. Zero means that the compilation

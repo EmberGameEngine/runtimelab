@@ -165,6 +165,7 @@ void Llvm::annotateFunctions()
     // nested in the same pad: legacy EH gets the "rethrow" depth wrong (an invalid module) and exnref EH crashes the
     // compiler (https://github.com/GerardSmit/runtimelab/issues/207). The pads of finally handlers call the finally
     // funclet and then rethrow, so keep funclets with protected regions out of them by not inlining these funclets.
+    // TODO-LLVM: remove once LLVM handles such pads correctly. See issue #404.
     jitstd::vector<bool> funcHasProtectedRegion(_compiler->compFuncCount(), false, _compiler->getAllocator(CMK_Codegen));
     if (m_ehModel == CORINFO_LLVM_EH_WASM)
     {
@@ -174,12 +175,29 @@ void Llvm::annotateFunctions()
         }
     }
 
+    // Native targets keep buffers on the native stack next to the return address. Protect methods with a localloc
+    // or an unsafe buffer the way the GS cookie of other targets does. WASM has no return address in linear memory.
+    bool protectStack = false;
+    if (!isWasm())
+    {
+        protectStack = _compiler->compLocallocUsed;
+        for (unsigned lclNum = 0; !protectStack && (lclNum < _compiler->lvaCount); lclNum++)
+        {
+            protectStack = _compiler->lvaGetDesc(lclNum)->lvIsUnsafeBuffer;
+        }
+    }
+
     for (unsigned funcIdx = 0; funcIdx < _compiler->compFuncCount(); funcIdx++)
     {
         Function* llvmFunc = m_functions[funcIdx].LlvmFunction;
         if (llvmFunc == nullptr)
         {
             continue;
+        }
+
+        if (protectStack)
+        {
+            llvmFunc->addFnAttr(llvm::Attribute::StackProtectStrong);
         }
 
         // Emulated exceptions propagate by normal returns, including from funclets.
@@ -199,6 +217,12 @@ void Llvm::annotateFunctions()
         if ((funcIdx != ROOT_FUNC_IDX) && funcHasProtectedRegion[funcIdx])
         {
             llvmFunc->addFnAttr(llvm::Attribute::NoInline);
+        }
+
+        // NAOT-LLVM: without a poll, the stack must grow with each call, see "InsertEntryGcPoll".
+        if (m_disableTailCalls)
+        {
+            llvmFunc->addFnAttr("disable-tail-calls", "true");
         }
 
         if (_compiler->opts.jitFlags->IsSet(JitFlags::JIT_FLAG_MIN_OPT))
@@ -882,7 +906,7 @@ void Llvm::generateBlock(BasicBlock* block)
             break;
         case BBJ_EHFAULTRET:
             // "fgCreateMonitorTree" forgets to insert RETFILT nodes for some faults. Compensate.
-            if (_builder.GetInsertBlock()->getTerminator() == nullptr)
+            if (getTerminatorOrNull(_builder.GetInsertBlock()) == nullptr)
             {
                 emitUnwindToOuterHandlerFromFault();
             }
@@ -1676,7 +1700,7 @@ void Llvm::buildDivMod(GenTree* node)
         // and divisor are identical. idiv and div define both quotient and remainder.
         Type* pair = llvm::StructType::get(m_context->Context, {llvmType, llvmType});
         Value* result = emitFaultingInstruction(node, pair, {dividendValue, divisorValue}, instruction,
-            "=&{ax},=&{dx},0,r,!i,~{flags},~{memory}", isSigned ? CORINFO_HELP_OVERFLOW : CORINFO_HELP_THROWDIVZERO,
+            "=&{ax},=&{dx},0,r,!i,~{flags}", isSigned ? CORINFO_HELP_OVERFLOW : CORINFO_HELP_THROWDIVZERO,
             isSigned ? divisorValue : nullptr);
         mapGenTreeToValue(node, _builder.CreateExtractValue(result, node->OperIs(GT_MOD, GT_UMOD) ? 1 : 0));
         return;
@@ -2316,7 +2340,17 @@ void Llvm::buildIntegralConst(GenTreeIntConCommon* node)
     Value* constValue;
     if (node->IsIconHandle())
     {
-        constValue = getOrCreateSymbol(CORINFO_GENERIC_HANDLE(node->AsIntCon()->IconValue()));
+        // A reference may point into its symbol, like a relocation with an addend. Fat function pointers are tagged
+        // this way, which makes calls through them take the fat pointer path.
+        CORINFO_GENERIC_HANDLE symbolHandle = CORINFO_GENERIC_HANDLE(node->AsIntCon()->IconValue());
+        llvm::Constant* symbolValue = getOrCreateSymbol(symbolHandle);
+        int symbolOffset = GetSymbolOffset(symbolHandle);
+        if (symbolOffset != 0)
+        {
+            symbolValue = llvm::ConstantExpr::getGetElementPtr(Type::getInt8Ty(m_context->Context), symbolValue,
+                                                               getIntPtrConst(static_cast<target_size_t>(symbolOffset)));
+        }
+        constValue = symbolValue;
     }
     else
     {
@@ -2865,13 +2899,12 @@ void Llvm::emitVolatileBlockFence(bool isLoad)
 // getBlockAccessAlignment: The alignment of a struct (block) load or store.
 //
 // Return Value:
-//    One on native targets: blocks can be packed, even when represented as
-//    a single scalar in LLVM. WASM keeps the ABI alignment of the LLVM type.
-//    TODO-LLVM: WASM has the same issue (#179).
+//    One: blocks can be packed, even when represented as a single scalar in
+//    LLVM, so the ABI alignment of the LLVM type does not hold.
 //
 llvm::MaybeAlign Llvm::getBlockAccessAlignment() const
 {
-    return isWasm() ? llvm::MaybeAlign() : llvm::MaybeAlign(1);
+    return llvm::MaybeAlign(1);
 }
 
 //------------------------------------------------------------------------
@@ -3153,7 +3186,6 @@ void Llvm::buildAtomicOp(GenTreeIndir* atomicOpNode)
     var_types opType = atomicOpNode->TypeGet();
     Value* addrValue = consumeAddressAndEmitNullCheck(atomicOpNode);
     Value* valueValue = consumeValue(atomicOpNode->Data(), getLlvmTypeForVarType(opType));
-    emitAlignmentCheckForAddress(atomicOpNode->Addr(), addrValue, genTypeSize(opType) DEBUGARG(atomicOpNode));
 
     llvm::AtomicRMWInst::BinOp binOpInst;
     switch (atomicOpNode->OperGet())
@@ -3174,8 +3206,12 @@ void Llvm::buildAtomicOp(GenTreeIndir* atomicOpNode)
             unreached();
     }
 
-    Value* oldValue = _builder.CreateAtomicRMW(binOpInst, addrValue, valueValue, llvm::Align(genTypeSize(opType)),
-                                               llvm::AtomicOrdering::SequentiallyConsistent);
+    auto emitAtomic = [&](llvm::Align alignment) -> Value* {
+        return _builder.CreateAtomicRMW(binOpInst, addrValue, valueValue, alignment,
+                                        llvm::AtomicOrdering::SequentiallyConsistent);
+    };
+    Value* oldValue = emitAtomicForAddress(atomicOpNode->Addr(), addrValue, genTypeSize(opType),
+                                           emitAtomic DEBUGARG(atomicOpNode));
 
     mapGenTreeToValue(atomicOpNode, oldValue);
 }
@@ -3187,13 +3223,15 @@ void Llvm::buildCmpXchg(GenTreeCmpXchg* cmpXchgNode)
     Value* addrValue = consumeAddressAndEmitNullCheck(cmpXchgNode);
     Value* newValue = consumeValue(cmpXchgNode->Data(), opLlvmType);
     Value* cmpValue = consumeValue(cmpXchgNode->Comparand(), opLlvmType);
-    emitAlignmentCheckForAddress(cmpXchgNode->Addr(), addrValue, genTypeSize(opType) DEBUGARG(cmpXchgNode));
 
     // CmpXchg returns a tuple of { <type> previous value, i1 success }. We only need the former.
-    llvm::AtomicOrdering order = llvm::AtomicOrdering::SequentiallyConsistent;
-    Value* cmpXchgValue =
-        _builder.CreateAtomicCmpXchg(addrValue, cmpValue, newValue, llvm::Align(genTypeSize(opType)), order, order);
-    Value* oldValue = _builder.CreateExtractValue(cmpXchgValue, 0);
+    auto emitAtomic = [&](llvm::Align alignment) -> Value* {
+        llvm::AtomicOrdering order = llvm::AtomicOrdering::SequentiallyConsistent;
+        Value* cmpXchgValue = _builder.CreateAtomicCmpXchg(addrValue, cmpValue, newValue, alignment, order, order);
+        return _builder.CreateExtractValue(cmpXchgValue, 0);
+    };
+    Value* oldValue = emitAtomicForAddress(cmpXchgNode->Addr(), addrValue, genTypeSize(opType),
+                                           emitAtomic DEBUGARG(cmpXchgNode));
 
     mapGenTreeToValue(cmpXchgNode, oldValue);
 }
@@ -3212,7 +3250,7 @@ void Llvm::buildCatchArg(GenTree* catchArg)
 {
     BasicBlock* block = CurrentBlock();
     assert(catchArg->OperIs(GT_CATCH_ARG) && handlerGetsXcptnObj(block->GetCatchType()));
-    assert(catchArg == LIR::AsRange(block).FirstNonPhiNode());
+    assert(catchArg == FirstNonPhiNode(LIR::AsRange(block)));
 
     Value* catchArgValue;
     if (isBlockInFilter(block))
@@ -3555,7 +3593,7 @@ void Llvm::emitNullCheckForAddress(GenTree* addr, Value* addrValue DEBUGARG(GenT
     {
         // LLVM's FastISel, used for unoptimized code, is not able to generate sensible WASM unless we do
         // a comparison using an integer zero here. This workaround saves 5+% on debug code size.
-        // TODO-LLVM: remove once https://github.com/llvm/llvm-project/issues/80053 is fixed.
+        // TODO-LLVM: remove once https://github.com/llvm/llvm-project/issues/80053 is fixed. See issue #404.
         if (_compiler->opts.OptimizationDisabled())
         {
             Value* addrValueAsIntPtr = _builder.CreatePtrToInt(addrValue, getIntPtrLlvmType());
@@ -3612,6 +3650,73 @@ void Llvm::emitAlignmentCheckForAddress(GenTree* addr, Value* addrValue, unsigne
     Value* addrAlignBitsValue = _builder.CreateAnd(addrValueAsIntValue, alignment - 1);
     Value* addrIsNotAlignedValue = _builder.CreateICmpNE(addrAlignBitsValue, getIntPtrConst(0));
     emitJumpToThrowHelper(addrIsNotAlignedValue, CORINFO_HELP_THROWMISALIGN DEBUGARG(indir));
+}
+
+//------------------------------------------------------------------------
+// emitAtomicForAddress: Emit an atomic operation on a naturally aligned address.
+//
+// Arguments:
+//    addr       - The address node
+//    addrValue  - The address
+//    size       - The size of the accessed value
+//    emitAtomic - Emits the atomic operation with the given alignment
+//    node       - The atomic node (for diagnostics)
+//
+// Return Value:
+//    The value produced by the atomic operation.
+//
+// Notes:
+//    A misaligned address throws "DataMisalignedException", like on targets whose atomic instructions
+//    fault. Where they accept any address, it uses LLVM's generic atomic library functions instead.
+//
+Value* Llvm::emitAtomicForAddress(GenTree*                             addr,
+                                  Value*                               addrValue,
+                                  unsigned                             size,
+                                  llvm::function_ref<Value*(llvm::Align)> emitAtomic DEBUGARG(GenTree* node))
+{
+    if (!atomicsAcceptMisalignedAddresses() || isAddressAligned(addr, size))
+    {
+        emitAlignmentCheckForAddress(addr, addrValue, size DEBUGARG(node));
+        return emitAtomic(llvm::Align(size));
+    }
+
+    Value* addrBitsValue = _builder.CreatePtrToInt(addrValue, getIntPtrLlvmType());
+    Value* misalignmentValue = _builder.CreateAnd(addrBitsValue, size - 1);
+    Value* isAlignedValue = _builder.CreateICmpEQ(misalignmentValue, getIntPtrConst(0));
+
+    llvm::BasicBlock* alignedLlvmBlock = createInlineLlvmBlock();
+    llvm::BasicBlock* misalignedLlvmBlock = createInlineLlvmBlock();
+    llvm::BasicBlock* joinLlvmBlock = createInlineLlvmBlock();
+    llvm::MDNode* branchWeights = llvm::MDBuilder(m_context->Context).createLikelyBranchWeights();
+    _builder.CreateCondBr(isAlignedValue, alignedLlvmBlock, misalignedLlvmBlock, branchWeights);
+
+    _builder.SetInsertPoint(alignedLlvmBlock);
+    Value* alignedValue = emitAtomic(llvm::Align(size));
+    _builder.CreateBr(joinLlvmBlock);
+
+    // LLVM lowers an underaligned atomic to a call to "__atomic_compare_exchange" or "__atomic_exchange".
+    _builder.SetInsertPoint(misalignedLlvmBlock);
+    Value* misalignedValue = emitAtomic(llvm::Align(1));
+    _builder.CreateBr(joinLlvmBlock);
+
+    _builder.SetInsertPoint(joinLlvmBlock);
+    llvm::PHINode* resultValue = _builder.CreatePHI(alignedValue->getType(), 2);
+    resultValue->addIncoming(alignedValue, alignedLlvmBlock);
+    resultValue->addIncoming(misalignedValue, misalignedLlvmBlock);
+    return resultValue;
+}
+
+//------------------------------------------------------------------------
+// atomicsAcceptMisalignedAddresses: Whether atomic operations on misaligned addresses must work.
+//
+// Notes:
+//    The heap of 32-bit x86 aligns objects, and so their 8-byte fields, only to 4 bytes, and its locked
+//    instructions accept any address. Other targets align these fields, or fault like WebAssembly.
+//    TODO-LLVM: x64 accepts misaligned atomics too, but only "Unsafe" code produces them there.
+//
+bool Llvm::atomicsAcceptMisalignedAddresses() const
+{
+    return m_context->Module.getTargetTriple().getArch() == llvm::Triple::x86;
 }
 
 bool Llvm::isAddressAligned(GenTree* addr, unsigned alignment)
@@ -3926,8 +4031,9 @@ bool Llvm::canEmitHelperCallAsShadowTailCall(CorInfoHelpFunc helperFunc)
     assert(helperCallHasShadowStackArg(helperFunc));
 
     // Right now the check on whether the call is in a "tail" position is simply that it won't return.
-    if (Compiler::s_helperCallProperties.AlwaysThrow(helperFunc) && canEmitCallAsShadowTailCall(
-            getCurrentProtectedRegionIndex() != EHblkDsc::NO_ENCLOSING_INDEX, isCurrentContextInFilter()))
+    if (Compiler::s_helperCallProperties.AlwaysThrow(helperFunc) &&
+        canEmitCallAsShadowTailCall(getCurrentProtectedRegionIndex() != EHblkDsc::NO_ENCLOSING_INDEX,
+                                    isCurrentContextInFilter(), /* call */ nullptr))
     {
         return true;
     }
@@ -4061,7 +4167,7 @@ llvm::FunctionCallee Llvm::consumeCallTarget(GenTreeCall* call)
                 {
                     annotateHelperFunction(helperFunc, llvmFunc);
                 }
-            });
+            }, /* isNativeSymbol */ call->IsUnmanaged());
             // Multiple P/Invokes can use the same symbol with distinct signatures. Opaque
             // pointers let each call retain its own signature independently of the declaration.
             if (call->IsUnmanaged())
@@ -4299,6 +4405,7 @@ void Llvm::annotateHelperFunction(CorInfoHelpFunc helperFunc, Function* llvmFunc
             // TODO-LLVM-Upstream: figure out how to avoid hardcoding the knowledge of which helpers can run finalizers.
             // E. g.: remove "has side effects" from "getNewHelper" and simply have this be part of the Jit/EE contract.
             // Or have it be part of some new "get helper properties" API.
+            // TODO-LLVM: a JIT-EE helper properties query would replace this list. See issue #33.
             case CORINFO_HELP_NEWFAST:
             case CORINFO_HELP_NEWSFAST_FINALIZE:
             case CORINFO_HELP_NEWSFAST_ALIGN8_FINALIZE:
@@ -4311,20 +4418,33 @@ void Llvm::annotateHelperFunction(CorInfoHelpFunc helperFunc, Function* llvmFunc
     }
 }
 
-Function* Llvm::getOrCreateKnownLlvmFunction(
-    StringRef name, std::function<FunctionType*()> createFunctionType, std::function<void(Function*)> annotateFunction)
+Function* Llvm::getOrCreateKnownLlvmFunction(StringRef                      name,
+                                              std::function<FunctionType*()> createFunctionType,
+                                              std::function<void(Function*)> annotateFunction,
+                                              bool                           isNativeSymbol)
 {
     llvm::Constant* llvmFuncOrAlias = m_context->Module.getNamedValue(name);
     if (llvmFuncOrAlias != nullptr)
     {
-        // TODO-LLVM: we will miss annotating helpers that come through this path.
         if (llvm::isa<llvm::GlobalAlias>(llvmFuncOrAlias))
         {
             // This must be the alias created by "generateAuxiliaryArtifacts".
             llvmFuncOrAlias = llvm::cast<llvm::GlobalAlias>(llvmFuncOrAlias)->getAliasee();
         }
 
-        return llvm::cast<Function>(llvmFuncOrAlias);
+        Function* llvmFunc = llvm::cast<Function>(llvmFuncOrAlias);
+
+        // NAOT-LLVM: an earlier method of this module may have declared or defined this function through another
+        // path, e. g. a direct call to the managed method that also implements a helper. Annotate it here as well,
+        // or the helper attributes are lost. Native symbols are the exception: calls to one symbol may use different
+        // native signatures, so their declaration keeps the type and attributes of its first use.
+        if (!isNativeSymbol)
+        {
+            assert(llvmFunc->getFunctionType() == createFunctionType());
+            annotateFunction(llvmFunc);
+        }
+
+        return llvmFunc;
     }
 
     Function* llvmFunc = Function::Create(createFunctionType(), Function::ExternalLinkage, name, m_context->Module);
@@ -4539,7 +4659,7 @@ llvm::GlobalValue* Llvm::getOrCreateSymbol(CORINFO_GENERIC_HANDLE symbolHandle, 
             {
                 annotateNativeSignature(function, nullptr, &sig, convention);
             }
-        });
+        }, /* isNativeSymbol */ convention != CorInfoCallConvExtension::Managed);
     }
     else
     {
@@ -4611,9 +4731,9 @@ void Llvm::setCurrentEmitContextForBlock(BasicBlock* block)
 void Llvm::setCurrentEmitContextBlocks(LlvmBlockRange* llvmBlocks)
 {
     llvm::BasicBlock* insertLlvmBlock = llvmBlocks->LastBlock;
-    if (insertLlvmBlock->getTerminator() != nullptr)
+    if (Instruction* terminator = getTerminatorOrNull(insertLlvmBlock))
     {
-        _builder.SetInsertPoint(insertLlvmBlock->getTerminator());
+        _builder.SetInsertPoint(terminator);
     }
     else
     {

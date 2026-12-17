@@ -1,17 +1,28 @@
-# Build the native dependencies and run the win-x64 smoke tests with the published LLVM compiler.
+# Build the native dependencies and run the smoke tests of a native target (win-x64, win-x86, linux-x64, ...)
+# with the published LLVM compiler. The target architecture defaults to the host's.
+# The compiler of the host targets x86 too, so for win-x86 build it first, then the target runtime and libraries with "-a x86".
 [CmdletBinding()]
-param([string]$Config = "Release")
+param(
+    [string]$Config = "Release",
+    [string]$Arch = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString().ToLowerInvariant()
+)
 $ErrorActionPreference = 'Stop'
 $RepoRoot = [IO.Path]::GetFullPath('../../..', $PSScriptRoot)
-$env:NativeCodeGen = 'llvm'
 $env:MSBUILDDISABLENODEREUSE = '1'
+
+$HostArch = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString().ToLowerInvariant()
+$OS = $IsWindows ? 'windows' : ($IsMacOS ? 'osx' : 'linux')
+$ExeExt = $IsWindows ? '.exe' : ''
+$Script = $IsWindows ? 'cmd' : 'sh'
+# cmd.exe splits arguments at "=", so build.cmd takes the value of a CMake define as the next argument; build.sh takes one argument.
+$SmokeTestsDefine = $IsWindows ? @('-DCLR_CMAKE_NATIVEAOT_LLVM_SMOKE_TESTS', 'ON') : @('-DCLR_CMAKE_NATIVEAOT_LLVM_SMOKE_TESTS=ON')
 
 Push-Location $RepoRoot
 try
 {
-    $ToolDir = "$RepoRoot/artifacts/bin/coreclr/windows.x64.$Config/ilc-published/"
-    $TestDir = "$RepoRoot/artifacts/tests/coreclr/windows.x64.$Config/nativeaot/SmokeTests"
-    ./src/tests/build.cmd nativeaot $Config x64 skipmanaged skipgeneratelayout tree nativeaot cmakeargs -DCLR_CMAKE_NATIVEAOT_LLVM_SMOKE_TESTS ON
+    $ToolDir = "$RepoRoot/artifacts/bin/coreclr/$OS.$HostArch.$Config/ilc-published/"
+    $TestDir = "$RepoRoot/artifacts/tests/coreclr/$OS.$Arch.$Config/nativeaot/SmokeTests"
+    & "./src/tests/build.$Script" nativeaot $Config $Arch skipmanaged skipgeneratelayout tree nativeaot cmakeargs @SmokeTestsDefine /p:NativeCodeGen=llvm
     if ($LASTEXITCODE) { throw 'Building native test dependencies failed' }
 
     function Test-NativeProject([string]$Project, [string[]]$BuildOptions = @())
@@ -20,22 +31,21 @@ try
         $Directory = $Project.Contains('/') ? (Split-Path $Project -Parent) : $Project
         $Path = "$Directory/$Name"
         Write-Host "Testing $Project $BuildOptions"
-        ./dotnet.cmd build "src/tests/nativeaot/SmokeTests/$Path.csproj" -c $Config -t:BuildNativeAot `
-            -p:TestBuildMode=nativeaot -p:TargetArchitecture=x64 -p:TargetOS=windows "-p:LibrariesConfiguration=$Config" `
+        & "./dotnet.$Script" build "src/tests/nativeaot/SmokeTests/$Path.csproj" -c $Config -t:BuildNativeAot `
+            -p:NativeCodeGen=llvm -p:TestBuildMode=nativeaot "-p:TargetArchitecture=$Arch" "-p:TargetOS=$OS" "-p:LibrariesConfiguration=$Config" `
             "-p:IlcToolsPath=$ToolDir" -p:IlcUseEnvironmentalTools=false -p:IlcMaxLlvmModuleCount=8 @BuildOptions
         if ($LASTEXITCODE) { throw "Building $Project failed" }
 
         if ($Name -eq 'SharedLibrary')
         {
-            Copy-Item "$TestDir/$Path/SharedLibraryDriver.exe" "$TestDir/$Path/native/SharedLibrary.exe" -Force
+            Copy-Item "$TestDir/$Path/SharedLibraryDriver$ExeExt" "$TestDir/$Path/native/SharedLibrary$ExeExt" -Force
         }
         # The P/Invoke library is next to the managed test, one level above its executable.
         Push-Location "$TestDir/$Path"
         try
         {
-            $Expected = $Name -in 'WasmThreads', 'GcPollLoops', 'SharedLibrary', 'LlvmDiagnostics' ? 100 : 0
-            & "./native/$Name.exe"
-            if ($LASTEXITCODE -ne $Expected) { throw "$Project exited with $LASTEXITCODE (expected $Expected)" }
+            & "./native/$Name$ExeExt"
+            if ($LASTEXITCODE -ne 100) { throw "$Project exited with $LASTEXITCODE (expected 100)" }
         }
         finally
         {
@@ -51,17 +61,20 @@ try
     }
 
     # Check the ordered COFF sections before the linker merges them into the final image.
-    $ReadObj = "$env:ProgramFiles/LLVM/bin/llvm-readobj.exe"
-    if (!(Test-Path $ReadObj)) { $ReadObj = 'llvm-readobj.exe' }
-    $ObjDir = "$RepoRoot/artifacts/tests/coreclr/obj/windows.x64.$Config/Managed/nativeaot/SmokeTests"
-    $Sections = (& $ReadObj --sections "$ObjDir/UnitTests/UnitTests/native/UnitTests.data.obj" | Out-String) -split 'Section \{'
-    if ($LASTEXITCODE) { throw 'Reading COFF sections failed' }
-    foreach ($Name in '.modules$I', '.rsrc$01', '.rsrc$02')
+    if ($IsWindows)
     {
-        $Section = $Sections | Where-Object { $_.Contains("Name: $Name ") }
-        if (!$Section -or $Section -notmatch 'IMAGE_SCN_MEM_READ' -or $Section -match 'IMAGE_SCN_MEM_(WRITE|EXECUTE)')
+        $ReadObj = "$env:ProgramFiles/LLVM/bin/llvm-readobj.exe"
+        if (!(Test-Path $ReadObj)) { $ReadObj = 'llvm-readobj.exe' }
+        $ObjDir = "$RepoRoot/artifacts/tests/coreclr/obj/$OS.$Arch.$Config/Managed/nativeaot/SmokeTests"
+        $Sections = (& $ReadObj --sections "$ObjDir/UnitTests/UnitTests/native/UnitTests.data.obj" | Out-String) -split 'Section \{'
+        if ($LASTEXITCODE) { throw 'Reading COFF sections failed' }
+        foreach ($Name in '.modules$I', '.rsrc$01', '.rsrc$02')
         {
-            throw "Expected a read-only $Name section in the LLVM data object"
+            $Section = $Sections | Where-Object { $_.Contains("Name: $Name ") }
+            if (!$Section -or $Section -notmatch 'IMAGE_SCN_MEM_READ' -or $Section -match 'IMAGE_SCN_MEM_(WRITE|EXECUTE)')
+            {
+                throw "Expected a read-only $Name section in the LLVM data object"
+            }
         }
     }
 
@@ -76,5 +89,5 @@ finally
     Pop-Location
 }
 
-# The last test returns 100 on success. Do not propagate that exit code to the CI runner.
+# The tests return 100 on success. Do not propagate that exit code to the CI runner.
 exit 0

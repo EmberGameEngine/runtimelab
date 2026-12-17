@@ -135,6 +135,16 @@ inline ArrayRef<T> AsRef(const jitstd::vector<T>& vec)
     return vec.empty() ? ArrayRef<T>() : ArrayRef<T>(&vec[0], vec.size());
 }
 
+// LLVM 23 made getTerminator() assume a terminated block.
+inline Instruction* getTerminatorOrNull(llvm::BasicBlock* block)
+{
+#if LLVM_VERSION_MAJOR >= 23
+    return block->getTerminatorOrNull();
+#else
+    return block->getTerminator();
+#endif
+}
+
 enum HelperFuncInfoFlags
 {
     HFIF_NONE = 0,
@@ -199,6 +209,43 @@ enum CallSiteFacts
     CSF_NO_VIRTUAL_UNWIND = 1 << 1,
     CSF_FUNCLET = 1 << 16,
 };
+
+//------------------------------------------------------------------------
+// FirstNonPhiNode: The first node of a block's range after its PHI
+// definitions, ignoring IL offset nodes among them.
+//
+inline GenTree* FirstNonPhiNode(LIR::Range& range)
+{
+    for (GenTree* node : range)
+    {
+        if (!node->IsPhiNode() && !node->OperIs(GT_IL_OFFSET))
+        {
+            return node;
+        }
+    }
+
+    return nullptr;
+}
+
+//------------------------------------------------------------------------
+// FirstNonPhiOrCatchArgNode: The first node of a block's range after its
+// PHI definitions and catch argument (and its store), ignoring IL offset
+// nodes among them.
+//
+inline GenTree* FirstNonPhiOrCatchArgNode(LIR::Range& range)
+{
+    for (GenTree* node : range)
+    {
+        bool isCatchArg = node->OperIs(GT_CATCH_ARG) ||
+                          (node->OperIs(GT_STORE_LCL_VAR) && node->gtGetOp1()->OperIs(GT_CATCH_ARG));
+        if (!node->IsPhiNode() && !isCatchArg && !node->OperIs(GT_IL_OFFSET))
+        {
+            return node;
+        }
+    }
+
+    return nullptr;
+}
 
 inline CallSiteFacts& operator |=(CallSiteFacts& a, CallSiteFacts b)
 {
@@ -279,6 +326,9 @@ public:
     {
     }
 
+    // NAOT-LLVM: the struct descriptors are owned by the context.
+    ~SingleThreadedCompilationContext();
+
     static CORINFO_LLVM_DEBUG_TYPE_HANDLE EmitDebugTypeInfo(SingleThreadedCompilationContext* context, CORINFO_LLVM_TYPE_DEBUG_INFO* pInfo);
     static CORINFO_LLVM_DEBUG_METHOD_DECL_HANDLE EmitDebugMethodDecl(SingleThreadedCompilationContext* context, CORINFO_LLVM_METHOD_DECL_DEBUG_INFO* pInfo);
     TypeDebugInfoModule* GetDebugTypes();
@@ -294,7 +344,7 @@ private:
     static const unsigned ORIGINAL_SHADOW_STACK_ARG_INDEX = 1;
     static const unsigned MIN_HEAP_OBJ_SIZE = TARGET_POINTER_SIZE * 2;
 
-    void* const m_pEECorInfo; // TODO-LLVM: workaround for not changing the JIT/EE interface.
+    void* const m_pEECorInfo; // TODO-LLVM: workaround for not changing the JIT/EE interface. Remove once these are JIT-EE methods. See issue #397.
     SingleThreadedCompilationContext* const m_context;
     Compiler* const _compiler;
     Compiler::Info* const m_info;
@@ -311,6 +361,9 @@ private:
     // Optimization facts provided by lowering.
     BooleanFact m_anyVirtuallyUnwindableCalleesViaLowering = BooleanFact::Unknown;
     bool m_anyReturnsViaLowering = false;
+
+    // Set by "InsertEntryGcPoll" for codegen: this method calls but does not poll on entry.
+    bool m_disableTailCalls = false;
 
     // Shared between virtual unwind frame insertion and LSSA.
     unsigned m_initialUnwindIndex = UNWIND_INDEX_NONE;
@@ -359,6 +412,7 @@ private:
     InlineeDebugInfoMap* m_inlineeDebugInfoMap = nullptr;
     unsigned m_lineNumberCount;
     CORINFO_LLVM_LINE_NUMBER_DEBUG_INFO* m_lineNumbers;
+    llvm::DIFile** m_diFiles = nullptr; // Indexed by "CORINFO_LLVM_LINE_NUMBER_DEBUG_INFO::DocumentIndex".
 
     unsigned _shadowStackLocalsSize = 0;
     unsigned m_shadowStackSsaNum = SsaConfig::RESERVED_SSA_NUM;
@@ -425,6 +479,7 @@ private:
     bool GetSignatureForMethodSymbol(CORINFO_GENERIC_HANDLE symbolHandle, CORINFO_SIG_INFO* pSig,
                                      CorInfoCallConvExtension* convention);
     void AddCodeReloc(void* handle);
+    int GetSymbolOffset(void* handle);
     static bool isVectorCall(CorInfoCallConvExtension convention)
     {
         return convention == static_cast<CorInfoCallConvExtension>(CORINFO_LLVM_VECTORCALL);
@@ -487,6 +542,7 @@ public:
     void AddUnhandledExceptionHandler();
     bool NeedsSingleEntryTryRegions() const;
     void MarkLoopsForGcPolls();
+    void InsertEntryGcPoll();
     void Lower();
 
 private:
@@ -580,8 +636,9 @@ private:
 
     unsigned getShadowFrameSize(unsigned funcIdx) const;
     unsigned getCalleeShadowStackOffset(unsigned funcIdx, bool isTailCall) const;
-    bool canEmitCallAsShadowTailCall(
-        bool callIsInTry, bool callIsInFilter DEBUGARG(const char** pReasonWhyNot = nullptr)) const;
+    bool canEmitCallAsShadowTailCall(bool callIsInTry,
+                                     bool callIsInFilter,
+                                     GenTreeCall* call DEBUGARG(const char** pReasonWhyNot = nullptr)) const;
     bool isPotentialGcSafePoint(GenTree* node) const;
     bool isShadowFrameLocal(LclVarDsc* varDsc) const;
 
@@ -720,6 +777,11 @@ private:
     void emitNullCheckForAddress(GenTree* addr, Value* addrValue DEBUGARG(GenTree* indir));
     bool isAddressNullOrValid(GenTree* addr);
     void emitAlignmentCheckForAddress(GenTree* addr, Value* addrValue, unsigned alignment DEBUGARG(GenTree* indir));
+    Value* emitAtomicForAddress(GenTree*                             addr,
+                                Value*                               addrValue,
+                                unsigned                             size,
+                                llvm::function_ref<Value*(llvm::Align)> emitAtomic DEBUGARG(GenTree* node));
+    bool atomicsAcceptMisalignedAddresses() const;
     bool isAddressAligned(GenTree* addr, unsigned alignment);
 
     Value* consumeInitVal(GenTree* initVal, uint8_t* pValue);
@@ -750,7 +812,8 @@ private:
     void annotateHelperFunction(CorInfoHelpFunc helperFunc, Function* llvmFunc);
     Function* getOrCreateKnownLlvmFunction(StringRef name,
         std::function<FunctionType* ()> createFunctionType,
-        std::function<void(Function*)> annotateFunction = [](Function*) {});
+        std::function<void(Function*)> annotateFunction = [](Function*) {},
+        bool isNativeSymbol = false);
 
     EHRegionInfo& getEHRegionInfo(unsigned ehIndex);
     llvm::BasicBlock* getUnwindLlvmBlockForCurrentInvoke();
@@ -807,6 +870,7 @@ private:
 public:
     GenTree* TryImportLog2(GenTree* operand, var_types type, var_types retType);
     bool KeepIntrinsicCall(GenTreeCall* call);
+    void* GetArrayInitializationData(CORINFO_FIELD_HANDLE field, unsigned size, unsigned elementSize);
     bool IsUnsupportedPInvokeCallConv(CorInfoCallConvExtension callConv) const;
     bool IsMustTailCandidate(GenTreeCall* call);
     bool IsLlvmIntrinsic(NamedIntrinsic intrinsicName) const;
@@ -833,11 +897,13 @@ private:
 
     void finalizeDebugInfo();
 
-    static unsigned getLineNumberForILOffset(
+    static CORINFO_LLVM_LINE_NUMBER_DEBUG_INFO* getLineNumberForILOffset(
         CORINFO_LLVM_LINE_NUMBER_DEBUG_INFO* lineNumbers, unsigned lineNumberCount, unsigned ilOffset);
     InlineeDebugInfo* getInlineeDebugInfo(InlineContext* inlineContext);
     llvm::DISubprogram* getCurrentDebugFunction();
     llvm::DILocation* getDebugLocation(const DebugInfo& debugInfo);
+    llvm::DILocation* getDebugLocation(
+        unsigned lineNo, llvm::DISubprogram* function, llvm::DIFile* file, llvm::DILocation* inlinedAt = nullptr);
     llvm::DILocation* getDebugLocation(unsigned lineNo);
     void resetDebugLocationForFunction(unsigned funcIdx);
     llvm::DILocation* getArtificialDebugLocation();
