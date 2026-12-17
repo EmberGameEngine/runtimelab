@@ -820,6 +820,10 @@ The .NET Foundation licenses this file to you under the MIT license.
       <CustomLinkerArg Include="--js-library &quot;$([System.IO.Path]::GetFullPath('$(_WasmImportStubsLibrary)').Replace('\', '/'))&quot;" Condition="Exists('$(_WasmImportStubsLibrary)')" />
       <CustomLinkerArg Include="--js-library &quot;$([System.IO.Path]::GetFullPath('$(_WasmImportSymbolsLibrary)').Replace('\', '/'))&quot;" Condition="'$(_WasmImportSymbolsLibrary)' != ''" />
       <CustomLinkerArg Include="--js-library &quot;$(IlcFrameworkNativePath)pal_random.lib.js&quot;" Condition="'$(DotNetJsApi)' != 'true'" />
+      <!-- NAOT-LLVM: the names of cultures, which the JS runtime of "DotNetJsApi" applications provides otherwise. -->
+      <CustomLinkerArg Include="--js-library &quot;$(MSBuildThisFileDirectory.Replace('\', '/'))NaotLocale.lib.js&quot;" Condition="'$(DotNetJsApi)' != 'true'" />
+      <!-- NAOT-LLVM: the cancellation of the timers of TimerQueue.Browser.cs. -->
+      <CustomLinkerArg Include="--js-library &quot;$(MSBuildThisFileDirectory.Replace('\', '/'))NaotTimers.lib.js&quot;" />
       <CustomLinkerArg Condition="'$(WasmHtmlTemplate)' != ''" Include="--shell-file &quot;$(WasmHtmlTemplate)&quot;" />
       <CustomLinkerArg Condition="'$(_LinkExportsFile)' != '' and '$([System.IO.File]::ReadAllText($(_LinkExportsFile)))' != ''" Include="-s EXPORTED_FUNCTIONS=@&quot;$(_LinkExportsFile)&quot;" />
       <CustomLinkerArg Include="-s ALLOW_MEMORY_GROWTH=1" />

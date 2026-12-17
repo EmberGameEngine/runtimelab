@@ -5388,6 +5388,19 @@ internal unsafe partial class Program
             return;
         }
 
+        if (OperatingSystem.IsBrowser())
+        {
+            // The names come from the "Intl" API of the JS host, which gives the codes when it does not have them.
+            bool hostHasNames = JSInterop.InternalCalls.InvokeJSUnmarshalled(out _, "HasIntlDisplayNames", IntPtr.Zero, IntPtr.Zero, IntPtr.Zero) == 1;
+            (string englishName, string nativeName) = hostHasNames ? ("French (France)", "français (France)") : ("fr (FR)", "fr (FR)");
+            CultureInfo fr = CultureInfo.GetCultureInfo("fr-FR");
+            if (fr.EnglishName != englishName || fr.NativeName != nativeName)
+            {
+                FailTest($"Culture names of fr-FR: '{fr.EnglishName}', '{fr.NativeName}'");
+                return;
+            }
+        }
+
         TimeZoneInfo tz = TimeZoneInfo.FindSystemTimeZoneById("Europe/Moscow");
         if (tz.BaseUtcOffset != TimeSpan.FromHours(3))
         {
@@ -5591,8 +5604,12 @@ class EventLoopTestClass
 
         TimeSpan delay = TimeSpan.FromMilliseconds(25);
         long startTime = Stopwatch.GetTimestamp();
+        // The shorter timer below replaces the JS timeout of this one, which must then be cancelled: a JS host would
+        // otherwise only exit once it has elapsed.
+        Timer replacedTimer = new Timer(_ => Environment.FailFast("A disposed timer fired"), null, TimeSpan.FromMinutes(10), Timeout.InfiniteTimeSpan);
         using (PeriodicTimer timer = new PeriodicTimer(delay))
         {
+            replacedTimer.Dispose();
             await timer.WaitForNextTickAsync();
         }
         TimeSpan elapsed = Stopwatch.GetElapsedTime(startTime);

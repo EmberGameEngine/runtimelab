@@ -11,6 +11,7 @@
 #include "daccess.h"
 #include "Pal.h"
 
+#include <malloc.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -117,8 +118,18 @@ _Ret_maybenull_ _Post_writable_byte_size_(size) void* PalVirtualAlloc(uintptr_t 
     return pRetVal;
 }
 
+// There is no partial release either: callers give back the whole block PalVirtualAlloc returned (the GC heap has
+// its own range allocator in "gcenv.wasm.cpp"). Check that the size describes that block.
+//
 void PalVirtualFree(_In_ void* pAddress, uintptr_t size)
 {
+    if (pAddress == nullptr)
+    {
+        return;
+    }
+
+    ASSERT(((uintptr_t)pAddress % OS_PAGE_SIZE) == 0);
+    ASSERT((size != 0) && (size <= malloc_usable_size(pAddress)));
     free(pAddress);
 }
 
