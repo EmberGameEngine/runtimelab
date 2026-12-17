@@ -176,14 +176,15 @@ The .NET Foundation licenses this file to you under the MIT license.
     <WasiMaximumMemory Condition="'$(_targetOS)' == 'wasi' and '$(WasiMaximumMemory)' == ''">2147483648</WasiMaximumMemory>
     <!-- The number of workers loaded for threads before Main runs on a threaded browser build: a number, or a JS expression.
          By default the "pthreadPoolInitialSize" of the dotnet.js config, else room for the most threads the thread pool
-         starts and the runtime's own threads (the finalizer, the timer, the gate and the wait thread of the thread pool).
+         starts and the runtime's own threads (the finalizer, the background GC, the timer, and the gate and the wait
+         thread of the thread pool).
          The thread pool starts at most its maximum (10 on the browser) or its minimum (a thread per core) threads,
          whichever is larger. Threads which an app starts itself, and waits for while Main waits, need more. -->
     <_WasmThreadPoolMinThreads>$(ThreadPoolMinThreads)</_WasmThreadPoolMinThreads>
     <_WasmThreadPoolMinThreads Condition="'$(_WasmThreadPoolMinThreads)' == ''">globalThis.navigator?.hardwareConcurrency??1</_WasmThreadPoolMinThreads>
     <_WasmThreadPoolMaxThreads>$(ThreadPoolMaxThreads)</_WasmThreadPoolMaxThreads>
     <_WasmThreadPoolMaxThreads Condition="'$(_WasmThreadPoolMaxThreads)' == ''">10</_WasmThreadPoolMaxThreads>
-    <WasmPThreadPoolInitialSize Condition="'$(WasmPThreadPoolInitialSize)' == ''">(typeof dotnetInternals=='object'&amp;&amp;dotnetInternals?.[2]?.pthreadPoolInitialSize)||Math.max($(_WasmThreadPoolMinThreads),$(_WasmThreadPoolMaxThreads))+4</WasmPThreadPoolInitialSize>
+    <WasmPThreadPoolInitialSize Condition="'$(WasmPThreadPoolInitialSize)' == ''">(typeof dotnetInternals=='object'&amp;&amp;dotnetInternals?.[2]?.pthreadPoolInitialSize)||Math.max($(_WasmThreadPoolMinThreads),$(_WasmThreadPoolMaxThreads))+5</WasmPThreadPoolInitialSize>
     <!-- WASM exceptions use the standardized "exnref" instructions (try_table, throw_ref), like upstream. Engines that only
          have the legacy instructions (try, catch, rethrow) need WasmEnableLegacyExceptionHandling. -->
     <WasmEnableLegacyExceptionHandling Condition="'$(WasmEnableLegacyExceptionHandling)' == ''">false</WasmEnableLegacyExceptionHandling>
