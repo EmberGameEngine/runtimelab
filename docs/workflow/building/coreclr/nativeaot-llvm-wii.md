@@ -1,8 +1,10 @@
-# Building the NativeAOT-LLVM runtime for the Wii and the GameCube
+# Building the NativeAOT-LLVM runtime for the Wii
 
-The Wii and the GameCube have one PowerPC 750 core (Broadway, Gekko), big-endian, with a double-precision FPU. The Wii gives an application 24 MB of MEM1 and about 54 MB of MEM2, the GameCube 24 MB. ILC compiles the managed code as it would for big-endian ARM. clang then compiles the bitcode for the PowerPC EABI, and devkitPPC links it with libogc into a DOL. Both consoles use one SDK: the same runtime links with libogc's Wii libraries (`-mrvl`) or its GameCube ones (`-mogc`).
+The Wii has one PowerPC 750 core (Broadway), big-endian, with a double-precision FPU, 24 MB of MEM1 and about 54 MB of MEM2 for an application. ILC compiles the managed code as it would for big-endian ARM. clang then compiles the bitcode for the PowerPC EABI, and devkitPPC links it with libogc into a DOL.
 
-The runtime is the one of the [PSP](nativeaot-llvm-psp.md) and [Horizon](nativeaot-llvm-horizon.md): the workstation GC without concurrent collections, the portable helpers and emulated exception handling, on the console OS layer (`src/coreclr/gc/console`, the console parts of `PalUnix.cpp` and `src/native/libs/System.Native/console`), here over libogc's threads. The managed libraries are the linux-arm ones, with CoreLib and the private libraries built big-endian.
+The GameCube has the same CPU family (Gekko) and the same libogc, but this port is for the Wii and the GameCube is not supported. Nothing builds or links against libogc's GameCube libraries (`-mogc`, `lib/cube`): the toolchain file compiles the runtime for the Wii (`-DHW_RVL -D__wii__`, whose libogc headers differ from the GameCube's) and its link flags use the Wii libraries (`-mrvl`, `lib/wii`). Neither the build nor CI links a GameCube program, and no GameCube program has run. Treat it as untested: someone who wants it has to build the runtime with the GameCube flags and check the memory map and the libogc differences.
+
+The runtime is the one of the [PSP](nativeaot-llvm-psp.md) and [Horizon](nativeaot-llvm-horizon.md): the workstation GC without concurrent collections, the portable helpers and emulated exception handling, on the console OS layer (`src/coreclr/gc/console`, `src/coreclr/nativeaot/Runtime/console`, the console parts of `PalUnix.cpp` and `src/native/libs/System.Native/console`), here over libogc's threads. What is specific to the Wii is in the `wii` directories of that layer and of `src/native/minipal/console`, in `eng/native/console/wii.toolchain.cmake` and in `eng/consoles/wii`. The managed libraries are the linux-arm ones, with CoreLib and the private libraries built big-endian.
 
 ## Big-endian ARM code on PowerPC
 
@@ -16,7 +18,7 @@ The calling conventions differ where ILC lowers aggregates for ARM: a structure 
 
 - devkitPro with devkitPPC and libogc 3.2.1 or newer. Set `DEVKITPRO` to its installation, as devkitPro's installer does.
 - clang and the LLVM tools, as for [Horizon](nativeaot-llvm-horizon.md#prerequisites). The script takes them from `LLVM_BIN`, or else from the `PATH`.
-- cmake and ninja.
+- cmake, ninja and python3.
 
 ## Build the SDK
 
@@ -30,19 +32,19 @@ ninja -C artifacts/obj/coreclr/osx.arm64.Release clrjit_universal_llvm32_arm64 j
 ./eng/consoles/build-console-sdk.sh wii
 ```
 
-The script builds the runtime into `artifacts/obj/coreclr/wii.arm.Release` and installs it. It then copies the managed libraries next to it, and stops if they are missing or were built with other runtime offsets. On a clean checkout, build CoreLib and the private libraries big-endian with the offsets of the Wii runtime, the framework and the browser System.Security.Cryptography (see below), then run the script again:
+The script sources `eng/consoles/wii/env.sh`, which checks `DEVKITPRO`, sets `DEVKITPPC`, and says that the managed libraries are the linux-arm ones built big-endian (`CONSOLE_BYTE_ORDER=big`). It builds the runtime into `artifacts/obj/coreclr/wii.arm.Release` and installs it. With `--runtime-only` it stops there: that is what the build-only CI job runs, in the `devkitpro/devkitppc` image, followed by `eng/consoles/wii/test-runtime.sh`. Without it, the script copies the managed libraries next to the runtime. It stops if they are missing or were not built for this runtime, and prints the commands that build them. They must be built big-endian (`IsBigEndian`), with the offsets of the Wii runtime: `NativeAotLlvmAsmOffsets` points System.Private.CoreLib at that file, so that the offsets of a regular linux-arm build are not touched. On a clean checkout, run the printed commands, which look like this, then run the script again:
 
 ```bash
-mkdir -p artifacts/obj/coreclr/linux.arm.Release/nativeaot/Runtime/Llvm
-cp artifacts/obj/coreclr/wii.arm.Release/nativeaot/Runtime/Llvm/AsmOffsets.cs artifacts/obj/coreclr/linux.arm.Release/nativeaot/Runtime/Llvm/
-./build.sh clr.nativeaotlibs -a arm -os linux -c Release /p:NativeAotLlvm=true /p:IsBigEndian=true
+./build.sh clr.nativeaotlibs -a arm -os linux -c Release /p:NativeAotLlvm=true /p:NativeAotLlvmAsmOffsets=$PWD/artifacts/obj/coreclr/wii.arm.Release/nativeaot/Runtime/Llvm/AsmOffsets.cs /p:IsBigEndian=true
 ./build.sh libs.sfx -a arm -os linux -c Release /p:NativeAotLlvm=true
 ./dotnet.sh build src/libraries/System.Security.Cryptography/src/System.Security.Cryptography.csproj -c Release \
   -f net11.0-browser -p:TargetOS=browser -p:TargetArchitecture=wasm -p:RuntimeFlavor=CoreCLR
 ./eng/consoles/build-console-sdk.sh wii
 ```
 
-The big-endian build changes only CoreLib and the private libraries, so `FRAMEWORK_ARTIFACTS` can point at the `artifacts` directory of a checkout that built the linux-arm framework instead of `libs.sfx`. The big-endian libraries take the place of the little-endian ones in `artifacts/bin/coreclr/linux.arm.Release`, so build the SDKs of the other consoles from another checkout or point their `MANAGED_ARTIFACTS` at one. `MANAGED_ARTIFACTS` and `JOBS` work as for Horizon.
+The managed libraries of every console land in `artifacts/bin/coreclr/linux.arm.Release/aotsdk/llvm`, and the little-endian ones of Horizon and the PSP and the big-endian ones of the Wii replace each other. The build of CoreLib therefore writes `.nativeaot-flavor` next to them, with the byte order and the hash of the `AsmOffsets.cs` it was built with, and the script refuses libraries of the other byte order or of another runtime build. Build the SDKs of the consoles one after the other from one checkout, rebuilding the managed libraries for each, or from separate checkouts (`MANAGED_ARTIFACTS`).
+
+The big-endian build changes only CoreLib and the private libraries, so `FRAMEWORK_ARTIFACTS` can point at the `artifacts` directory of a checkout that built the linux-arm framework instead of `libs.sfx`. `MANAGED_ARTIFACTS` and `JOBS` work as for Horizon.
 
 All console SDKs take System.Security.Cryptography from the browser build: its hashes are managed, and `RandomNumberGenerator` goes through `SystemNative_GetCryptographicallySecureRandomBytes`, where the Unix build would load OpenSSL at run time. That keeps libraries that reference it on rare paths (System.Text.Json seeds its own Marvin hash with it) linkable.
 
@@ -68,15 +70,15 @@ Pass ILC the arguments of [Horizon](nativeaot-llvm-horizon.md#compile-and-link-a
 
 ```bash
 clang --target=powerpc-unknown-eabi -mcpu=750 -mhard-float -femulated-tls -Xclang -fno-use-init-array \
-  -O2 -ffunction-sections -fdata-sections -Wno-override-module -c module.bc -o module.o
+  -O2 -ffunction-sections -fdata-sections -Wno-override-module -c module.bc -o managed/module.o
 ```
 
-Thread-locals are emulated: r2 is the EABI small data base and libogc sets up no TLS block. libgcc's `__emutls_get_address` needs pthread keys, which libogc does not have, so the runtime provides its own over `KThread::user`. libogc's linker script keeps only `.ctors`, and `--gc-sections` drops `.init_array`; clang's driver ignores a plain `-fno-use-init-array` for this triple, so it goes through `-Xclang`, for the runtime and for the bitcode.
+Thread-locals are emulated: r2 is the EABI small data base and libogc sets up no TLS block. libgcc's `__emutls_get_address` and `__cxa_thread_atexit` need pthread keys, which libogc does not have, so the runtime provides its own over `KThread::user` (`PalWii.cpp`). libogc's linker script keeps only `.ctors`, and `--gc-sections` drops `.init_array`; clang's driver ignores a plain `-fno-use-init-array` for this triple, so it goes through `-Xclang`, for the runtime and for the bitcode.
 
-Link with devkitPPC's gcc and libogc (`-mrvl` and `lib/wii` for the Wii, `-mogc` and `lib/cube` for the GameCube), then make the DOL:
+The objects go in their own directory, `managed/`, so that the link below does not pick up the host's objects twice. Link with devkitPPC's gcc and libogc (`-mrvl` and `lib/wii`), then make the DOL:
 
 ```bash
-powerpc-eabi-gcc -mrvl -mcpu=750 -meabi -mhard-float -Wl,--gc-sections -o app.elf host.o *.o \
+powerpc-eabi-gcc -mrvl -mcpu=750 -meabi -mhard-float -Wl,--gc-sections -o app.elf host.o managed/*.o \
   $SDK/libbootstrapperdll.Llvm.o $SDK/libRuntime.Llvm.a $SDK/libEmulatedExceptionHandling.a \
   $SDK/libstandalonegc-disabled.Llvm.a $SDK/libSystem.Native.a $SDK/libaotminipal.a $SDK/libstdc++compat.a \
   -L$DEVKITPRO/libogc/lib/wii -logc -lm
@@ -89,9 +91,10 @@ The host is a regular libogc application that calls the managed exports.
 
 - Tell the runtime the size of the main stack. libogc does not expose it, so the runtime assumes 128 KB unless the host defines `_nativeaot_main_stack_size` (a `u32`). A host that moves the main thread to its own stack with `__ppc_main_sp` must define it.
 - Size the memory window. The runtime takes `_nativeaot_memory_size` bytes (16 MB by default; define it as a `u32` to change it) for the GC heap, the shadow stacks and its native data. By default the block comes from newlib's heap, which moves on to MEM2 for good once MEM1 cannot take a request, so the rest of MEM1 goes unused. A host can place it instead by defining `void* _nativeaot_memory_reserve(size_t size, size_t alignment)`, for example off the top of an arena with `SYS_SetArena2Hi`, where newlib's heap does not reach.
-- Create threads that run managed code with `pthread_create` or `LWP_CreateThread` and no stack of their own. The runtime then finds their stack in the block libogc allocates with the thread; for any other thread it assumes 64 KB.
-- A thread that has run managed code may return from its function: the runtime detaches it and frees its thread-locals on the way out. A thread that ends with `pthread_exit` or `KThreadExit` stays attached.
-- libogc 3.2.1 leaves a thread that exits the owner of the FPU, so the next thread to use the FPU saves its registers into the freed control block. The runtime clears the owner for the threads it detaches; a host should do the same for its own threads (with interrupts off, clear SPRG3 if it is the current thread) until devkitPro's libogc has the upstream fix (7d4b8b3).
+- Leave the `user` field of `KThread` alone. The runtime keeps the thread-locals of every thread that runs managed code, and their destructors, in `KThread::user`, so the host and the other libraries it links must not use that field for threads that run managed code (libogc and newlib do not).
+- The threads that the runtime and System.Native create (managed threads, the GC, the finalizer, the thread pool) know their stack: they ask for its size, and the runtime records it. Threads of the host that run managed code should be created with `pthread_create` or `LWP_CreateThread` and no stack of their own. The runtime then infers their stack from the block libogc allocates with the thread, and for a thread that has a stack of its own it assumes 64 KB. The main thread uses `__ppc_main_sp` and the size above.
+- A thread of the host that has run managed code must end by returning from its first function: the runtime then detaches it and frees its thread-locals on the way out, through a hook that replaces the return address in the thread's initial frame the first time the thread uses a thread-local. A thread that ends with `pthread_exit` or `KThreadExit` skips the hook and stays attached, and the GC would read its stack. The threads that the runtime creates need no hook: they are detached when their start routine returns.
+- libogc up to 3.2.1 leaves a thread that exits the owner of the FPU, so the next thread to use the FPU saves its registers into the freed control block. The runtime clears the owner for the threads that it detaches, when the `ogc/libversion.h` that it builds against is 3.2.1 or older. The fix is in libogc's repository (7d4b8b3) but in no release yet; a host that exits its own threads without returning (see above) should clear SPRG3 itself, with interrupts off, if it is the current thread.
 - The runtime defines the 64-bit `__atomic_*_8` functions weakly, with interrupts masked: Broadway has no 64-bit load-reserve and devkitPPC ships no libatomic. A host may define its own.
 
 ## Memory
@@ -100,7 +103,7 @@ The runtime manages its window like the PSP's: reserving and committing mark pag
 
 ## Threads
 
-The 750 has one core. The process-wide memory barrier orders the accesses of the current thread (`sync`), and the PAL's atomics mask interrupts. libogc runs no thread-exit hooks and no TLS destructors, so the runtime replaces the return address in the initial frame of each thread it attaches with its own exit path.
+The 750 has one core. The process-wide memory barrier orders the accesses of the current thread (`sync`), and the 64-bit atomics mask interrupts (`src/native/minipal/console/wii/atomic.c`, over `irqatomic.h`). libogc runs no thread-exit hooks and no TLS destructors. The threads that the runtime and System.Native create run the destructors of their thread-locals and free them when their start routine returns; for the threads of the host see Host requirements.
 
 ## Limitations
 
@@ -110,8 +113,13 @@ The 750 has one core. The process-wide memory barrier orders the accesses of the
 - `Exception.StackTrace` is null, as on every NativeAOT-LLVM console.
 - On big-endian targets the JIT does not fold `CreateSpan` data (it loads the swapped copy at run time), does not unroll string and span comparisons, and keeps a wide load before a narrowing cast. SIMD constants are still in host order; the 750 has no SIMD the JIT uses.
 - There is no EventPipe and no crash dump.
+- The GameCube is not supported, see the top of this document.
 - The port has run in Dolphin, not yet on hardware.
 
 ## Run in Dolphin
 
 Dolphin runs a DOL directly, as a Wii or GameCube program. Its log shows `OSReport` text. A GameCube DOL has no region, so Dolphin uses its fallback region, PAL unless `FallbackRegion = 1` is set.
+
+## Tests
+
+`src/tests/nativeaot/Console/Wii` has a link test for the 64-bit atomics, which the build-only CI job runs (`eng/consoles/wii/test-runtime.sh`), and a managed smoke test (`WiiSmoke.cs`) for Dolphin or a Wii that checks the byte order of the managed libraries, the data that ILC swaps, formatting, threads, the stack bounds, thread-locals and a resource. Its README says how to build and run them. Nothing in CI runs on a console or an emulator.
