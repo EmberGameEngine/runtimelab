@@ -5,7 +5,6 @@
 
 #include <stdint.h>
 #include <stddef.h>
-#include <sched.h>
 #include <unistd.h>
 #include <psp2/kernel/clib.h>
 #include <psp2/kernel/cpu.h>
@@ -61,10 +60,11 @@ void ConsolePlatformSleep(uint32_t milliseconds)
     sceKernelDelayThread((SceUInt)milliseconds * 1000);
 }
 
-// pthread-embedded sleeps for 1 ms, which also lets threads of a lower priority run.
+// The scheduler is strictly by priority, and sched_yield does not reliably give the processor to threads of a
+// lower priority. A 1 ms sleep does.
 void ConsolePlatformYield(void)
 {
-    sched_yield();
+    sceKernelDelayThread(1000);
 }
 
 // The fourth core is the system's.
