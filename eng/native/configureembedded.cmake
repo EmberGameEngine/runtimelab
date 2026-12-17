@@ -18,6 +18,8 @@ if(DEFINED CLR_CMAKE_TARGET_OS AND NOT CLR_CMAKE_TARGET_OS STREQUAL "" AND EXIST
 
     set(CLR_CMAKE_HOST_OS ${CLR_CMAKE_TARGET_OS})
     set(CLR_CMAKE_HOST_UNIX 1)
+    # TODO-LLVM: the embedded platforms whose CPU is not ARM build the runtime with the ARM model; remove once ILC and
+    #   the LLVM JIT target MIPS32 and PowerPC32. See issue #428.
     set(CLR_CMAKE_HOST_UNIX_ARM 1)
     set(CLR_CMAKE_HOST_${naot_embedded_os} 1)
     set(CLR_CMAKE_HOST_EMBEDDED 1)

@@ -91,6 +91,8 @@ void GCToOSInterface::YieldThread(uint32_t switchCount)
     EmbeddedPlatformYield();
 }
 
+// TODO-LLVM: serves the GC, PAL and System.Native from a fixed memory window instead of reserved virtual memory; remove
+//   once the GC OS interface supports platforms without virtual memory. See issue #430.
 void* GCToOSInterface::VirtualReserve(size_t size, size_t alignment, uint32_t flags, uint16_t node)
 {
     assert(!(flags & VirtualReserveFlags::WriteWatch) && "WriteWatch not supported on the embedded platforms");

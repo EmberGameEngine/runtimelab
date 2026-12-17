@@ -625,6 +625,8 @@ thread_local TlsDestructionMonitor tls_destructionMonitor;
 #endif
 
 #ifdef TARGET_EMBEDDED
+// TODO-LLVM: detaches threads from a start trampoline because the C library never runs thread-local destructors; remove
+//   once the PAL has a thread-exit notification that does not need them. See issue #429.
 // NAOT-LLVM: the embedded platforms do not run the destructor of tls_destructionMonitor, so System.Native detaches the
 // threads that it created when they return (see embeddedthread.h). The monitor forgets the thread, so that it
 // is not detached twice where the destructor does run. The embedded platform then releases what it keeps for the
@@ -834,6 +836,8 @@ HANDLE PalCreateEventW(_In_opt_ LPSECURITY_ATTRIBUTES pEventAttributes, UInt32_B
 typedef uint32_t(__stdcall *BackgroundCallback)(_In_opt_ void* pCallbackContext);
 
 #ifdef TARGET_EMBEDDED
+// TODO-LLVM: detaches threads from a start trampoline because the C library never runs thread-local destructors; remove
+//   once the PAL has a thread-exit notification that does not need them. See issue #429.
 // NAOT-LLVM: the start routine of the threads that the runtime creates on the embedded platforms. It tells the embedded
 // platform the stack that the thread asked for (see PalEmbeddedThreadStarted), and detaches the thread when the
 // callback returns, as System.Native does for the threads that it creates (see PalEmbeddedDetachCurrentThread).
@@ -1015,6 +1019,8 @@ char* PalCopyTCharAsChar(const TCHAR* toCopy)
 }
 
 #ifdef TARGET_EMBEDDED
+// TODO-LLVM: serves the GC, PAL and System.Native from a fixed memory window instead of reserved virtual memory; remove
+//   once the GC OS interface supports platforms without virtual memory. See issue #430.
 // NAOT-LLVM: the embedded platforms have their own PalVirtual* functions, in embedded/PalEmbedded.cpp.
 #elif !defined(HOST_WASM)
 HANDLE PalLoadLibrary(const char* moduleName)

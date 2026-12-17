@@ -6,6 +6,8 @@ project(LlvmRuntime)
 
 # Only the thunk allocator and its signature-independent entry stubs use the platform ABI.
 # Configure them before replacing the native architecture definitions with the LLVM model.
+# TODO-LLVM: no delegate thunks, a writable GS cookie and position dependent images, since the embedded platforms cannot
+#   map executable or protect pages; remove once ILC pregenerates delegate thunks. See issue #431.
 # NAOT-LLVM: the embedded platforms cannot map executable data pages, so they have no thunks (see portable.cpp).
 if(NOT CLR_CMAKE_TARGET_EMBEDDED)
   add_subdirectory(Thunks)

@@ -402,6 +402,8 @@ else()
   # OpenBSD marks the main executable's read-only segments immutable (mimmutable) at load,
   # so the runtime cannot mprotect the read-only GS cookie page to writable to initialize it.
   # Keep the cookie in writable memory there, like Apple.
+  # TODO-LLVM: no delegate thunks, a writable GS cookie and position dependent images, since the embedded platforms
+  #   cannot map executable or protect pages; remove once ILC pregenerates delegate thunks. See issue #431.
   # NAOT-LLVM: the embedded platforms cannot change the protection of the image either.
   if(NOT CLR_CMAKE_TARGET_APPLE AND NOT CLR_CMAKE_TARGET_ARCH_WASM AND NOT CLR_CMAKE_TARGET_OPENBSD AND NOT CLR_CMAKE_TARGET_EMBEDDED)
     add_definitions(-DFEATURE_READONLY_GS_COOKIE)

@@ -29,6 +29,8 @@ void PalEmbeddedAttachThread()
 {
 }
 
+// TODO-LLVM: detaches threads from a start trampoline because the C library never runs thread-local destructors; remove
+//   once the PAL has a thread-exit notification that does not need them. See issue #429.
 // Thread-locals are emulated on the Wii: r2 is the small data base and libogc sets up no TLS block. libgcc's
 // __emutls_get_address and __cxa_thread_atexit need pthread keys, which libogc does not implement
 // (pthread_key_create returns ENOSYS), so this keeps the variables of each thread, and the destructors that
@@ -129,6 +131,8 @@ bool PalEmbeddedGetStackBounds(void** stackLow, void** stackHigh)
 
 static uintptr_t s_emuTlsCount;
 
+// TODO-LLVM: detaches threads from a start trampoline because the C library never runs thread-local destructors; remove
+//   once the PAL has a thread-exit notification that does not need them. See issue #429.
 // libogc runs no thread-exit hooks. The threads that the runtime creates run PalEmbeddedThreadExit when their start
 // routine returns. For any other thread, a thread of the host, the first use of thread-locals returns from the
 // thread's first function to WiiThreadExit rather than to KThreadExit: this replaces the return address in the

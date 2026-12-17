@@ -23,6 +23,8 @@ extern "C"
 // empty default for the embedded platforms whose system knows the stacks of its threads.
 void PalEmbeddedThreadStarted(size_t stackSize);
 
+// TODO-LLVM: detaches threads from a start trampoline because the C library never runs thread-local destructors; remove
+//   once the PAL has a thread-exit notification that does not need them. See issue #429.
 // Detaches the current thread from the runtime, if it was attached. The embedded platforms do not run the destructors
 // of thread locals, which detach a thread on other Unix systems, so System.Native calls this when the start routine
 // of a thread that it created returns.

@@ -13,7 +13,7 @@
 // MipsTargetLowering::lowerShiftLeftParts and lowerShiftRightParts: they build the 32-bit shifts from ISD::SHL and
 // ISD::SRL nodes with the unmasked 64-bit amount, which is only defined below 32. No report of it was found in
 // LLVM's issue tracker; the reports of the same functions (a masked amount, and the condition of the select) are
-// about other defects. build-o32-sysroot.sh checks that the plugin is loaded.
+// about other defects. build-o32-sysroot.sh checks that the plugin is loaded. See issue #404.
 
 #include "llvm/IR/IRBuilder.h"
 #include "llvm/IR/InstIterator.h"

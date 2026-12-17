@@ -71,6 +71,8 @@
 #endif
 
 #if defined(__GNUC__)
+// TODO-LLVM: the embedded platforms whose CPU is not ARM build the runtime with the ARM model; remove once ILC and the
+//   LLVM JIT target MIPS32 and PowerPC32. See issue #428.
 #if defined(HOST_ARM) && (!defined(__arm__) || __ARM_ARCH < 7)
 // NAOT-LLVM: ARMv6 has no dmb instruction; the compiler emits the equivalent CP15 barrier. The embedded platforms whose
 // CPU is not ARM build the runtime with the ARM model (see gc/embedded/embeddedarch.h), and get their own barrier.

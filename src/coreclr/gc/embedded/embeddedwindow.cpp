@@ -1,6 +1,8 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+// TODO-LLVM: serves the GC, PAL and System.Native from a fixed memory window instead of reserved virtual memory; remove
+//   once the GC OS interface supports platforms without virtual memory. See issue #430.
 // The memory window of the embedded platforms (see embeddedmemory.h).
 //
 // The embedded platforms cannot reserve address space without backing it, so the memory of the GC (and of the PAL and

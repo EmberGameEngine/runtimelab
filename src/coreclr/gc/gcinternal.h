@@ -4464,6 +4464,8 @@ inline bool wasm_gc_large_soh_layout()
 
 #elif defined(FEATURE_SMALL_GC_SEGMENTS)
 
+// TODO-LLVM: serves the GC, PAL and System.Native from a fixed memory window instead of reserved virtual memory; remove
+//   once the GC OS interface supports platforms without virtual memory. See issue #430.
 // NAOT-LLVM: embedded platforms whose GC window is a few MB of memory taken at startup (FEATURE_SMALL_GC_SEGMENTS, see
 // eng/native/configureembedded.cmake). The 48 MB of the default segments would not fit: these reserve 4 MB at
 // startup, and the heap grows by 2 MB segments. GCSegmentSize still overrides them.

@@ -139,6 +139,8 @@ int64_t SystemNative_GetSystemTimeAsTicks(void)
     return (int64_t)time.tv_sec * 10000000 + (int64_t)time.tv_usec * 10;
 }
 
+// TODO-LLVM: serves the GC, PAL and System.Native from a fixed memory window instead of reserved virtual memory; remove
+//   once the GC OS interface supports platforms without virtual memory. See issue #430.
 // Only anonymous private memory is supported. It comes from the heap window that the runtime manages, where
 // inaccessible memory is memory that is not committed, so an accessible range cannot become inaccessible.
 void* SystemNative_MMap(void* address, uint64_t length, int32_t protection, int32_t flags, intptr_t fd, int64_t offset)
@@ -358,6 +360,8 @@ typedef struct ThreadStart
     size_t StackSize;
 } ThreadStart;
 
+// TODO-LLVM: detaches threads from a start trampoline because the C library never runs thread-local destructors; remove
+//   once the PAL has a thread-exit notification that does not need them. See issue #429.
 // The start routine of the threads that System.Native creates. Every managed thread and every thread of the
 // thread pool starts here, and the runtime detaches it when it returns (see PalEmbeddedDetachCurrentThread), so
 // that the GC does not walk a thread that no longer exists. The runtime also learns the stack that the thread asked

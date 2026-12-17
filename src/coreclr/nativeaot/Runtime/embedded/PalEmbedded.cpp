@@ -13,6 +13,8 @@
 
 #include "PalEmbedded.h"
 
+// TODO-LLVM: serves the GC, PAL and System.Native from a fixed memory window instead of reserved virtual memory; remove
+//   once the GC OS interface supports platforms without virtual memory. See issue #430.
 // The embedded platforms cannot change the protection of heap pages: an inaccessible page is a page that is not
 // committed. On embedded platforms with a flat window (see embeddedwindow.cpp), such a page stays accessible.
 _Ret_maybenull_ _Post_writable_byte_size_(size) void* PalVirtualAlloc(uintptr_t size, uint32_t protect)
