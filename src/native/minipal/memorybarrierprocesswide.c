@@ -8,11 +8,11 @@
 #include <assert.h>
 #include <minipal/memorybarrierprocesswide.h>
 
-// NAOT-LLVM: the consoles have their own barrier, see console/minipalconsole.h.
-#ifdef TARGET_CONSOLE
-#include "console/minipalconsole.h"
+// NAOT-LLVM: the embedded platforms have their own barrier, see embedded/minipalembedded.h.
+#ifdef TARGET_EMBEDDED
+#include "embedded/minipalembedded.h"
 #endif
-#if !defined(HOST_WASM) && !defined(TARGET_CONSOLE)
+#if !defined(HOST_WASM) && !defined(TARGET_EMBEDDED)
 #include <pthread.h>
 #include <stdio.h>
 #include <sys/mman.h>
@@ -88,7 +88,7 @@ static pthread_mutex_t g_flushProcessWriteBuffersMutex;
 
 static size_t s_pageSize = 0;
 #endif // !HOST_APPLE
-#endif // !HOST_WASM && !TARGET_CONSOLE
+#endif // !HOST_WASM && !TARGET_EMBEDDED
 
 static bool s_initializedMemoryBarrierSuccessfullyInitialized = false;
 
@@ -101,9 +101,9 @@ bool minipal_initialize_memory_barrier_process_wide(void)
 
 #ifdef HOST_WASM
     // browser/wasm is currently single threaded
-#elif defined(TARGET_CONSOLE)
-    // NAOT-LLVM: see console/minipalconsole.h.
-    if (!minipal_console_initialize_memory_barrier())
+#elif defined(TARGET_EMBEDDED)
+    // NAOT-LLVM: see embedded/minipalembedded.h.
+    if (!minipal_embedded_initialize_memory_barrier())
     {
         return false;
     }
@@ -170,9 +170,9 @@ void minipal_memory_barrier_process_wide(void)
 #else
     // browser/wasm is currently single threaded
 #endif // __wasm_atomics__
-#elif defined(TARGET_CONSOLE)
-    // NAOT-LLVM: see console/minipalconsole.h.
-    minipal_console_memory_barrier();
+#elif defined(TARGET_EMBEDDED)
+    // NAOT-LLVM: see embedded/minipalembedded.h.
+    minipal_embedded_memory_barrier();
 #elif defined(HOST_APPLE)
     mach_msg_type_number_t cThreads;
     thread_act_t *pThreads;

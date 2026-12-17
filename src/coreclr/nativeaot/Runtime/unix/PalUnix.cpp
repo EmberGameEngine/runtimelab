@@ -31,8 +31,8 @@
 #include <minipal/cpucount.h>
 #include <sched.h>
 #include <sys/types.h>
-// NAOT-LLVM: no dynamic linking on the consoles either.
-#if !defined(TARGET_WASI) && !defined(TARGET_CONSOLE) // no dynamic linking in Wasi
+// NAOT-LLVM: no dynamic linking on the embedded platforms either.
+#if !defined(TARGET_WASI) && !defined(TARGET_EMBEDDED) // no dynamic linking in Wasi
 #include <dlfcn.h>
 #endif
 #include <dirent.h>
@@ -72,8 +72,8 @@
 #include <mach/mach.h>
 #endif
 
-// NAOT-LLVM: the consoles have no mmap, see console/PalConsole.cpp.
-#if !defined(HOST_WASM) && !defined(TARGET_CONSOLE)
+// NAOT-LLVM: the embedded platforms have no mmap, see embedded/PalEmbedded.cpp.
+#if !defined(HOST_WASM) && !defined(TARGET_EMBEDDED)
 #include <sys/mman.h>
 #endif
 
@@ -85,11 +85,11 @@
 #include <OS.h>
 #endif
 
-// NAOT-LLVM: the consoles' hooks, see console/PalConsole.h. Some consoles' pthreads only wait on
+// NAOT-LLVM: the embedded platforms' hooks, see embedded/PalEmbedded.h. Some embedded platforms' pthreads only wait on
 // CLOCK_REALTIME, so they choose the clock of the event conditions.
-#ifdef TARGET_CONSOLE
-#include "PalConsole.h"
-#define UNIX_EVENT_CLOCK CONSOLE_COND_CLOCK
+#ifdef TARGET_EMBEDDED
+#include "PalEmbedded.h"
+#define UNIX_EVENT_CLOCK EMBEDDED_COND_CLOCK
 #else
 #define UNIX_EVENT_CLOCK CLOCK_MONOTONIC
 #endif
@@ -628,11 +628,12 @@ struct TlsDestructionMonitor
 thread_local TlsDestructionMonitor tls_destructionMonitor;
 #endif
 
-#ifdef TARGET_CONSOLE
-// NAOT-LLVM: the consoles do not run the destructor of tls_destructionMonitor, so System.Native detaches the
-// threads that it created when they return (see consolethread.h). The monitor forgets the thread, so that it
-// is not detached twice where the destructor does run. The console then releases what it keeps for the thread.
-extern "C" void PalConsoleDetachCurrentThread()
+#ifdef TARGET_EMBEDDED
+// NAOT-LLVM: the embedded platforms do not run the destructor of tls_destructionMonitor, so System.Native detaches the
+// threads that it created when they return (see embeddedthread.h). The monitor forgets the thread, so that it
+// is not detached twice where the destructor does run. The embedded platform then releases what it keeps for the
+// thread.
+extern "C" void PalEmbeddedDetachCurrentThread()
 {
     void* thread = tls_destructionMonitor.m_thread;
     if (thread != nullptr)
@@ -640,7 +641,7 @@ extern "C" void PalConsoleDetachCurrentThread()
         tls_destructionMonitor.SetThread(nullptr);
         RuntimeThreadShutdown(thread);
     }
-    PalConsoleThreadExit();
+    PalEmbeddedThreadExit();
 }
 #endif
 
@@ -676,9 +677,9 @@ void PalAttachThread(void* thread)
     tls_destructionMonitor.SetThread(thread);
 #endif
 
-#ifdef TARGET_CONSOLE
-    // NAOT-LLVM: the consoles restrict the threads that can run managed code.
-    PalConsoleAttachThread();
+#ifdef TARGET_EMBEDDED
+    // NAOT-LLVM: the embedded platforms restrict the threads that can run managed code.
+    PalEmbeddedAttachThread();
 #endif
 
     UnmaskActivationSignal();
@@ -785,10 +786,10 @@ void PalSleep(uint32_t milliseconds)
 
 UInt32_BOOL __stdcall PalSwitchToThread()
 {
-#ifdef TARGET_CONSOLE
-    // NAOT-LLVM: the consoles do not time-slice, and sched_yield only yields to threads of the same priority.
+#ifdef TARGET_EMBEDDED
+    // NAOT-LLVM: the embedded platforms do not time-slice, and sched_yield only yields to threads of the same priority.
     // Let threads of a lower priority, such as the finalizer thread, reach a GC safe point.
-    ConsolePlatformYield();
+    EmbeddedPlatformYield();
 #else
     // sched_yield yields to another thread in the current process.
     sched_yield();
@@ -836,28 +837,28 @@ HANDLE PalCreateEventW(_In_opt_ LPSECURITY_ATTRIBUTES pEventAttributes, UInt32_B
 
 typedef uint32_t(__stdcall *BackgroundCallback)(_In_opt_ void* pCallbackContext);
 
-#ifdef TARGET_CONSOLE
-// NAOT-LLVM: the start routine of the threads that the runtime creates on the consoles. It tells the console the
-// stack that the thread asked for (see PalConsoleThreadStarted), and detaches the thread when the callback returns,
-// as System.Native does for the threads that it creates (see PalConsoleDetachCurrentThread).
-struct ConsoleBackgroundStart
+#ifdef TARGET_EMBEDDED
+// NAOT-LLVM: the start routine of the threads that the runtime creates on the embedded platforms. It tells the embedded
+// platform the stack that the thread asked for (see PalEmbeddedThreadStarted), and detaches the thread when the
+// callback returns, as System.Native does for the threads that it creates (see PalEmbeddedDetachCurrentThread).
+struct EmbeddedBackgroundStart
 {
     BackgroundCallback callback;
     void* context;
     size_t stackSize;
 };
 
-static void* ConsoleBackgroundThreadStart(void* argument)
+static void* EmbeddedBackgroundThreadStart(void* argument)
 {
-    ConsoleBackgroundStart start = *(ConsoleBackgroundStart*)argument;
+    EmbeddedBackgroundStart start = *(EmbeddedBackgroundStart*)argument;
     free(argument);
 
-    PalConsoleThreadStarted(start.stackSize);
+    PalEmbeddedThreadStarted(start.stackSize);
     uint32_t result = start.callback(start.context);
-    PalConsoleDetachCurrentThread();
+    PalEmbeddedDetachCurrentThread();
     return (void*)(uintptr_t)result;
 }
-#endif // TARGET_CONSOLE
+#endif // TARGET_EMBEDDED
 
 bool PalStartBackgroundWork(_In_ BackgroundCallback callback, _In_opt_ void* pCallbackContext, UInt32_BOOL highPriority)
 {
@@ -873,13 +874,13 @@ bool PalStartBackgroundWork(_In_ BackgroundCallback callback, _In_opt_ void* pCa
     ASSERT(st == 0);
 
     size_t stacksize = GetDefaultStackSizeSetting();
-#ifdef TARGET_CONSOLE
-    // NAOT-LLVM: the default stack of the consoles is too small for the GC.
+#ifdef TARGET_EMBEDDED
+    // NAOT-LLVM: the default stack of the embedded platforms is too small for the GC.
     if (stacksize == 0)
     {
-        stacksize = CONSOLE_DEFAULT_STACK_SIZE;
+        stacksize = EMBEDDED_DEFAULT_STACK_SIZE;
     }
-    // Some of the consoles' pthreads only take stacks whose size is a multiple of 8 bytes.
+    // Some of the embedded platforms' pthreads only take stacks whose size is a multiple of 8 bytes.
     stacksize = (stacksize + 15) & ~(size_t)15;
 #endif
     if (stacksize != 0)
@@ -908,9 +909,9 @@ bool PalStartBackgroundWork(_In_ BackgroundCallback callback, _In_opt_ void* pCa
     ASSERT(st == 0);
 
     pthread_t threadId;
-#ifdef TARGET_CONSOLE
-    // NAOT-LLVM: see ConsoleBackgroundThreadStart.
-    ConsoleBackgroundStart* start = (ConsoleBackgroundStart*)malloc(sizeof(ConsoleBackgroundStart));
+#ifdef TARGET_EMBEDDED
+    // NAOT-LLVM: see EmbeddedBackgroundThreadStart.
+    EmbeddedBackgroundStart* start = (EmbeddedBackgroundStart*)malloc(sizeof(EmbeddedBackgroundStart));
     if (start == NULL)
     {
         pthread_attr_destroy(&attrs);
@@ -919,7 +920,7 @@ bool PalStartBackgroundWork(_In_ BackgroundCallback callback, _In_opt_ void* pCa
     start->callback = callback;
     start->context = pCallbackContext;
     start->stackSize = stacksize;
-    st = pthread_create(&threadId, &attrs, ConsoleBackgroundThreadStart, start);
+    st = pthread_create(&threadId, &attrs, EmbeddedBackgroundThreadStart, start);
     if (st != 0)
     {
         free(start);
@@ -969,8 +970,8 @@ HANDLE PalGetModuleHandleFromPointer(_In_ void* pointer, bool pinModule)
 
     // Emscripten's implementation of dladdr corrupts memory,
     // but always returns 0 for the module handle, so just skip the call
-    // NAOT-LLVM: the consoles have no dynamic linker to ask.
-#if !defined(HOST_WASM) && !defined(TARGET_CONSOLE)
+    // NAOT-LLVM: the embedded platforms have no dynamic linker to ask.
+#if !defined(HOST_WASM) && !defined(TARGET_EMBEDDED)
     Dl_info info;
     int st = dladdr(pointer, &info);
     if (st != 0)
@@ -987,7 +988,7 @@ HANDLE PalGetModuleHandleFromPointer(_In_ void* pointer, bool pinModule)
 
         moduleHandle = info.dli_fbase;
     }
-#endif //!defined(HOST_WASM) && !defined(TARGET_CONSOLE)
+#endif //!defined(HOST_WASM) && !defined(TARGET_EMBEDDED)
 
     return moduleHandle;
 }
@@ -999,9 +1000,9 @@ void PalPrintFatalError(const char* message)
     // write() has __attribute__((warn_unused_result)) in glibc, for which gcc 11+ issue `-Wunused-result` even with `(void)write(..)`,
     // so we use additional NOT(!) operator to force unused-result suppression.
     (void)!write(STDERR_FILENO, message, strlen(message));
-#ifdef TARGET_CONSOLE
-    // NAOT-LLVM: standard error goes nowhere on the consoles unless the host opened a console.
-    ConsolePlatformDebugOutput(message, strlen(message));
+#ifdef TARGET_EMBEDDED
+    // NAOT-LLVM: standard error goes nowhere on the embedded platforms unless the host opened a console.
+    EmbeddedPlatformDebugOutput(message, strlen(message));
 #endif
 }
 
@@ -1017,8 +1018,8 @@ char* PalCopyTCharAsChar(const TCHAR* toCopy)
     return copy.Extract();
 }
 
-#ifdef TARGET_CONSOLE
-// NAOT-LLVM: the consoles have their own PalVirtual* functions, in console/PalConsole.cpp.
+#ifdef TARGET_EMBEDDED
+// NAOT-LLVM: the embedded platforms have their own PalVirtual* functions, in embedded/PalEmbedded.cpp.
 #elif !defined(HOST_WASM)
 HANDLE PalLoadLibrary(const char* moduleName)
 {
@@ -1091,7 +1092,7 @@ UInt32_BOOL PalVirtualProtect(_In_ void* pAddress, size_t size, uint32_t protect
 
     return mprotect(pPageStart, memSize, unixProtect) == 0;
 }
-#endif // TARGET_CONSOLE / !HOST_WASM
+#endif // TARGET_EMBEDDED / !HOST_WASM
 
 #if (defined(HOST_MACCATALYST) || defined(HOST_IOS) || defined(HOST_TVOS)) && defined(HOST_ARM64)
 extern "C" void sys_icache_invalidate(const void* start, size_t len);
@@ -1129,9 +1130,9 @@ void PalFlushInstructionCache(_In_ void* pAddress, size_t size)
 
 uint32_t PalGetCurrentProcessId()
 {
-#ifdef TARGET_CONSOLE
-    // NAOT-LLVM: newlib's getpid is a stub that fails on some consoles.
-    return ConsolePlatformProcessId();
+#ifdef TARGET_EMBEDDED
+    // NAOT-LLVM: newlib's getpid is a stub that fails on some embedded platforms.
+    return EmbeddedPlatformProcessId();
 #else
     return getpid();
 #endif
@@ -1361,9 +1362,9 @@ bool PalGetMaximumStackBounds(_Out_ void** ppStackLowOut, _Out_ void** ppStackHi
 
 #if defined(HOST_WASM) && !defined(FEATURE_WASM_MANAGED_THREADS)
     PalGetMaximumStackBounds_SingleThreadedWasm(&pStackLowOut, &pStackHighOut);
-#elif defined(TARGET_CONSOLE)
-    // NAOT-LLVM: the consoles have no pthread_getattr_np.
-    if (!PalConsoleGetStackBounds(&pStackLowOut, &pStackHighOut))
+#elif defined(TARGET_EMBEDDED)
+    // NAOT-LLVM: the embedded platforms have no pthread_getattr_np.
+    if (!PalEmbeddedGetStackBounds(&pStackLowOut, &pStackHighOut))
     {
         return false;
     }
@@ -1426,9 +1427,9 @@ int32_t PalGetModuleFileName(_Out_ const TCHAR** pModuleNameOut, HANDLE moduleBa
     const TCHAR* wasmModuleName = "WebAssemblyModule";
     *pModuleNameOut = wasmModuleName;
     return strlen(wasmModuleName);
-#elif defined(TARGET_CONSOLE)
+#elif defined(TARGET_EMBEDDED)
     // NAOT-LLVM: a single static image, without a dynamic linker to ask for its name.
-    return PalConsoleGetModuleFileName(pModuleNameOut);
+    return PalEmbeddedGetModuleFileName(pModuleNameOut);
 #else // HOST_WASM
     Dl_info dl;
     if (dladdr(moduleBase, &dl) == 0)

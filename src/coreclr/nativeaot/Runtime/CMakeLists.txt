@@ -212,28 +212,28 @@ else()
     )
   endif()
 
-  # NAOT-LLVM: the consoles have their own GC OS layer and no procfs, cgroups or crash dumps.
-  if (CLR_CMAKE_TARGET_CONSOLE)
+  # NAOT-LLVM: the embedded platforms have their own GC OS layer and no procfs, cgroups or crash dumps.
+  if (CLR_CMAKE_TARGET_EMBEDDED)
     list(REMOVE_ITEM COMMON_RUNTIME_SOURCES
       ${GC_DIR}/unix/gcenv.unix.cpp
       ${GC_DIR}/unix/numasupport.cpp
       ${GC_DIR}/unix/cgroup.cpp
       unix/PalCreateDump.cpp
     )
-    # The OS layer of each console is in gc/console/<os> and console/<os> (see gc/console/consoleplatform.h).
-    file(GLOB CONSOLE_PLATFORM_SOURCES CONFIGURE_DEPENDS
-      ${GC_DIR}/console/${CLR_CMAKE_TARGET_OS}/*.cpp
-      console/${CLR_CMAKE_TARGET_OS}/*.cpp
+    # The OS layer of each platform is in gc/embedded/<os> and embedded/<os> (see gc/embedded/embeddedplatform.h).
+    file(GLOB EMBEDDED_PLATFORM_SOURCES CONFIGURE_DEPENDS
+      ${GC_DIR}/embedded/${CLR_CMAKE_TARGET_OS}/*.cpp
+      embedded/${CLR_CMAKE_TARGET_OS}/*.cpp
     )
     list(APPEND COMMON_RUNTIME_SOURCES
-      ${GC_DIR}/console/gcenv.console.cpp
-      ${GC_DIR}/console/consolewindow.cpp
-      console/PalConsole.cpp
-      ${CONSOLE_PLATFORM_SOURCES}
+      ${GC_DIR}/embedded/gcenv.embedded.cpp
+      ${GC_DIR}/embedded/embeddedwindow.cpp
+      embedded/PalEmbedded.cpp
+      ${EMBEDDED_PLATFORM_SOURCES}
       wasm/PalCreateDump.cpp
       wasm/cgroupcpu.cpp
     )
-    include_directories(${GC_DIR}/console console)
+    include_directories(${GC_DIR}/embedded embedded)
   endif()
 
   list(APPEND FULL_RUNTIME_SOURCES
@@ -346,8 +346,8 @@ list(APPEND RUNTIME_SOURCES_ARCH_ASM
 convert_to_absolute_path(ARCH_SOURCES_DIR ${ARCH_SOURCES_DIR})
 include_directories(${ARCH_SOURCES_DIR})
 
-# NAOT-LLVM: the consoles have no diagnostics transport for EventPipe.
-if(NOT CLR_CMAKE_TARGET_ARCH_WASM AND NOT CLR_CMAKE_TARGET_CONSOLE)
+# NAOT-LLVM: the embedded platforms have no diagnostics transport for EventPipe.
+if(NOT CLR_CMAKE_TARGET_ARCH_WASM AND NOT CLR_CMAKE_TARGET_EMBEDDED)
   set(FEATURE_PERFTRACING 1)
   set(FEATURE_EVENT_TRACE 1)
 endif()
@@ -402,8 +402,8 @@ else()
   # OpenBSD marks the main executable's read-only segments immutable (mimmutable) at load,
   # so the runtime cannot mprotect the read-only GS cookie page to writable to initialize it.
   # Keep the cookie in writable memory there, like Apple.
-  # NAOT-LLVM: the consoles cannot change the protection of the image either.
-  if(NOT CLR_CMAKE_TARGET_APPLE AND NOT CLR_CMAKE_TARGET_ARCH_WASM AND NOT CLR_CMAKE_TARGET_OPENBSD AND NOT CLR_CMAKE_TARGET_CONSOLE)
+  # NAOT-LLVM: the embedded platforms cannot change the protection of the image either.
+  if(NOT CLR_CMAKE_TARGET_APPLE AND NOT CLR_CMAKE_TARGET_ARCH_WASM AND NOT CLR_CMAKE_TARGET_OPENBSD AND NOT CLR_CMAKE_TARGET_EMBEDDED)
     add_definitions(-DFEATURE_READONLY_GS_COOKIE)
   endif()
   include(unix/configure.cmake)
@@ -436,8 +436,8 @@ convert_to_absolute_path(RUNTIME_SOURCES_ARCH_ASM ${RUNTIME_SOURCES_ARCH_ASM})
 convert_to_absolute_path(VXSORT_SOURCES ${VXSORT_SOURCES})
 convert_to_absolute_path(DUMMY_VXSORT_SOURCES ${DUMMY_VXSORT_SOURCES})
 
-# NAOT-LLVM: the consoles only have the runtime for the LLVM backend.
-if(CLR_CMAKE_TARGET_CONSOLE)
+# NAOT-LLVM: the embedded platforms only have the runtime for the LLVM backend.
+if(CLR_CMAKE_TARGET_EMBEDDED)
   add_subdirectory(Llvm)
 elseif(NOT CLR_CMAKE_TARGET_ARCH_WASM)
   add_subdirectory(Full)

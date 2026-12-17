@@ -72,8 +72,8 @@
 
 #if defined(__GNUC__)
 #if defined(HOST_ARM) && (!defined(__arm__) || __ARM_ARCH < 7)
-// NAOT-LLVM: ARMv6 has no dmb instruction; the compiler emits the equivalent CP15 barrier. The consoles whose CPU
-// is not ARM build the runtime with the ARM model (see gc/console/consolearch.h), and get their own barrier.
+// NAOT-LLVM: ARMv6 has no dmb instruction; the compiler emits the equivalent CP15 barrier. The embedded platforms whose
+// CPU is not ARM build the runtime with the ARM model (see gc/embedded/embeddedarch.h), and get their own barrier.
 #define VOLATILE_MEMORY_BARRIER() __sync_synchronize()
 #elif defined(HOST_ARM) || defined(HOST_ARM64)
 // This is functionally equivalent to the MemoryBarrier() macro used on ARM on Windows.

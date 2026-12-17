@@ -1,0 +1,43 @@
+// Licensed to the .NET Foundation under one or more agreements.
+// The .NET Foundation licenses this file to you under the MIT license.
+
+#ifndef __EMBEDDEDTHREAD_H__
+#define __EMBEDDEDTHREAD_H__
+
+#include <stddef.h>
+#include <time.h>
+
+// Threading settings that the runtime (PalUnix.cpp) and System.Native (pal_embedded.c) share on the embedded platforms.
+
+// The clock on which pthread_cond_timedwait measures the deadlines of the conditions that the runtime and
+// System.Native create. The toolchain file of an embedded platform whose pthreads always wait on CLOCK_REALTIME,
+// whatever pthread_condattr_setclock was given (pthread-embedded), defines it as CLOCK_REALTIME.
+#ifndef EMBEDDED_COND_CLOCK
+#define EMBEDDED_COND_CLOCK CLOCK_MONOTONIC
+#endif
+
+// The stack size of the threads that the runtime and System.Native create when no size is given. The default
+// stack of the embedded platforms' pthreads (32 KB on newlib) is too small for the GC and for managed code.
+#define EMBEDDED_DEFAULT_STACK_SIZE (256 * 1024)
+
+#ifdef __cplusplus
+extern "C"
+{
+#endif
+
+// Called first on a thread that the runtime or System.Native created, with the size of the stack that it asked
+// for. An embedded platform that cannot ask its system for the bounds of a stack (PalEmbeddedGetStackBounds) records
+// the size here, since only the creator of the thread knows it. Optional per embedded platform: PalEmbedded.cpp has an
+// empty default for the embedded platforms whose system knows the stacks of its threads.
+void PalEmbeddedThreadStarted(size_t stackSize);
+
+// Detaches the current thread from the runtime, if it was attached. The embedded platforms do not run the destructors
+// of thread locals, which detach a thread on other Unix systems, so System.Native calls this when the start routine
+// of a thread that it created returns.
+void PalEmbeddedDetachCurrentThread(void);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif // __EMBEDDEDTHREAD_H__

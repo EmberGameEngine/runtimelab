@@ -29,13 +29,13 @@ if(CLR_CMAKE_HOST_UNIX)
     )
 endif()
 
-# NAOT-LLVM: the consoles' parts of minipal, see console/minipalconsole.h.
-if(CLR_CMAKE_TARGET_CONSOLE)
-    file(GLOB CONSOLE_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/console/${CLR_CMAKE_TARGET_OS}/*.c)
-    if(NOT EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/console/${CLR_CMAKE_TARGET_OS}/barrier.c)
-        list(APPEND CONSOLE_SOURCES console/barrier.c)
+# NAOT-LLVM: the embedded platforms' parts of minipal, see embedded/minipalembedded.h.
+if(CLR_CMAKE_TARGET_EMBEDDED)
+    file(GLOB EMBEDDED_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/embedded/${CLR_CMAKE_TARGET_OS}/*.c)
+    if(NOT EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/embedded/${CLR_CMAKE_TARGET_OS}/barrier.c)
+        list(APPEND EMBEDDED_SOURCES embedded/barrier.c)
     endif()
-    list(APPEND SOURCES ${CONSOLE_SOURCES})
+    list(APPEND SOURCES ${EMBEDDED_SOURCES})
 endif()
 
 # Provide an object library for scenarios where we ship static libraries

@@ -4464,8 +4464,8 @@ inline bool wasm_gc_large_soh_layout()
 
 #elif defined(FEATURE_SMALL_GC_SEGMENTS)
 
-// NAOT-LLVM: consoles whose GC window is a few MB of memory taken at startup (FEATURE_SMALL_GC_SEGMENTS, see
-// eng/native/configureconsole.cmake). The 48 MB of the default segments would not fit: these reserve 4 MB at
+// NAOT-LLVM: embedded platforms whose GC window is a few MB of memory taken at startup (FEATURE_SMALL_GC_SEGMENTS, see
+// eng/native/configureembedded.cmake). The 48 MB of the default segments would not fit: these reserve 4 MB at
 // startup, and the heap grows by 2 MB segments. GCSegmentSize still overrides them.
 #define INITIAL_ALLOC ((size_t)(1024*1024*2))
 #define LHEAP_ALLOC   ((size_t)(1024*1024))

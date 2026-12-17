@@ -1,6 +1,6 @@
 <Project>
   <!-- Records what this build of CoreLib is, next to it in the output directory (aotsdk/llvm), for the SDK scripts
-       of the consoles (eng/consoles/build-console-sdk.sh): the managed libraries of a little-endian and a
+       of the embedded platforms (eng/embedded/build-embedded-sdk.sh): the managed libraries of a little-endian and a
        big-endian build land in the same place, and neither the file names nor the offsets (which do not encode the
        byte order) tell them apart.
          byteorder   little, or big when the libraries are built with IsBigEndian

@@ -75,13 +75,13 @@ include(pgosupport.cmake)
 #---------------------------------------------------
 include(components.cmake)
 
-# NAOT-LLVM: the consoles only build the NativeAOT runtime for the LLVM backend and the part of System.Native that
-# the managed libraries need there.
-if(CLR_CMAKE_TARGET_CONSOLE)
+# NAOT-LLVM: the embedded platforms only build the NativeAOT runtime for the LLVM backend and the part of System.Native
+# that the managed libraries need there.
+if(CLR_CMAKE_TARGET_EMBEDDED)
   include_directories("pal/prebuilt/inc")
   include_directories(${CLR_ARTIFACTS_OBJ_DIR})
   add_subdirectory(${CLR_SRC_NATIVE_DIR}/minipal shared_minipal)
-  add_subdirectory(${CLR_SRC_NATIVE_DIR}/libs/System.Native/console System.Native)
+  add_subdirectory(${CLR_SRC_NATIVE_DIR}/libs/System.Native/embedded System.Native)
   add_subdirectory(nativeaot)
   return()
 endif()
