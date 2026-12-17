@@ -2871,13 +2871,12 @@ void Llvm::emitVolatileBlockFence(bool isLoad)
 // getBlockAccessAlignment: The alignment of a struct (block) load or store.
 //
 // Return Value:
-//    One on native targets: blocks can be packed, even when represented as
-//    a single scalar in LLVM. WASM keeps the ABI alignment of the LLVM type.
-//    TODO-LLVM: WASM has the same issue (#179).
+//    One: blocks can be packed, even when represented as a single scalar in
+//    LLVM, so the ABI alignment of the LLVM type does not hold.
 //
 llvm::MaybeAlign Llvm::getBlockAccessAlignment() const
 {
-    return isWasm() ? llvm::MaybeAlign() : llvm::MaybeAlign(1);
+    return llvm::MaybeAlign(1);
 }
 
 //------------------------------------------------------------------------
