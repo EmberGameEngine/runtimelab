@@ -128,18 +128,22 @@ bool PalConsoleGetStackBounds(void** stackLow, void** stackHigh)
 
 static uintptr_t s_emuTlsCount;
 
-// libogc runs no thread-exit hooks. Instead, a thread that uses thread-locals returns from its first function to
-// ThreadExit rather than to KThreadExit: this replaces the return address in the initial frame.
+// libogc runs no thread-exit hooks. The threads that the runtime creates run PalConsoleThreadExit when their start
+// routine returns. For any other thread, a thread of the host, the first use of thread-locals returns from the
+// thread's first function to WiiThreadExit rather than to KThreadExit: this replaces the return address in the
+// initial frame. Such a thread must end by returning from its first function: pthread_exit and KThreadExit skip
+// the hook.
 static void HookThreadExit();
 
-// Returns the thread-locals of the current thread, with room for at least the given number of variables.
-static EmuTlsBlock* GetTlsBlock(uintptr_t index)
+// Returns the thread-locals of the current thread, with room for at least the given number of variables. The first
+// call of a thread that the runtime did not create (stackSize is 0) hooks its exit.
+static EmuTlsBlock* GetTlsBlock(uintptr_t index, size_t stackSize = 0)
 {
     KThread* self = KThreadGetSelf();
     EmuTlsBlock* block = (EmuTlsBlock*)self->user;
     if (block == nullptr || block->count < index)
     {
-        if (block == nullptr)
+        if (block == nullptr && stackSize == 0)
         {
             HookThreadExit();
         }
@@ -153,7 +157,7 @@ static EmuTlsBlock* GetTlsBlock(uintptr_t index)
         if (oldCount == 0)
         {
             block->destructors = nullptr;
-            block->stackSize = 0;
+            block->stackSize = stackSize;
         }
         memset(&block->variables[oldCount], 0, (count - oldCount) * sizeof(void*));
         block->count = count;
@@ -164,7 +168,7 @@ static EmuTlsBlock* GetTlsBlock(uintptr_t index)
 
 void PalConsoleThreadStarted(size_t stackSize)
 {
-    GetTlsBlock(0)->stackSize = stackSize;
+    GetTlsBlock(0, stackSize);
 }
 
 extern "C" void* __emutls_get_address(EmuTlsObject* object)
@@ -217,39 +221,50 @@ extern "C" int __cxa_thread_atexit(void (*destructor)(void*), void* object, void
     return 0;
 }
 
-// Runs the destructors of the thread-locals of the current thread and frees them.
-static void FreeThreadLocals()
+// libogc 3.2.1 leaves an exiting thread the owner of the FPU (SPRG3), so the next thread to use it saves the FPU
+// registers into the control block of the finished thread, which pthread_join has freed by then. libogc fixed this
+// after 3.2.1 (7d4b8b3, "avoid keeping stale FPU context on thread exit").
+static void ReleaseFpu()
 {
-    KThread* self = KThreadGetSelf();
-    EmuTlsBlock* block = (EmuTlsBlock*)self->user;
-    // A destructor can register another one.
-    while (block->destructors != nullptr)
-    {
-        ThreadDestructor* entry = block->destructors;
-        block->destructors = entry->next;
-        entry->destructor(entry->object);
-        free(entry);
-    }
-    for (uintptr_t i = 0; i < block->count; i++)
-    {
-        free(block->variables[i]);
-    }
-    free(block);
-    self->user = nullptr;
-}
-
-extern "C" NOINLINE __attribute__((noreturn)) void WiiThreadExit(sptr result)
-{
-    FreeThreadLocals();
-
-    // libogc 3.2.1 leaves an exiting thread the owner of the FPU (SPRG3), so the next thread to use it saves the
-    // FPU registers into the control block of the finished thread, which pthread_join has freed by then. libogc
-    // fixed this after 3.2.1 (7d4b8b3, "avoid keeping stale FPU context on thread exit").
-    PPCIrqLockByMsr();
+    PPCIrqState state = PPCIrqLockByMsr();
     if (PPCMfspr(SPRG3) == (u32)KThreadGetSelf())
     {
         PPCMtspr(SPRG3, 0);
     }
+    PPCIrqUnlockByMsr(state);
+}
+
+// Runs the destructors of the thread-locals of the current thread, frees them, and releases the FPU.
+void PalConsoleThreadExit()
+{
+    KThread* self = KThreadGetSelf();
+    EmuTlsBlock* block = (EmuTlsBlock*)self->user;
+    if (block != nullptr)
+    {
+        // A destructor can register another one.
+        while (block->destructors != nullptr)
+        {
+            ThreadDestructor* entry = block->destructors;
+            block->destructors = entry->next;
+            entry->destructor(entry->object);
+            free(entry);
+        }
+        for (uintptr_t i = 0; i < block->count; i++)
+        {
+            free(block->variables[i]);
+        }
+        free(block);
+        self->user = nullptr;
+    }
+
+    ReleaseFpu();
+}
+
+// The return address of the first function of a thread of the host that uses thread-locals.
+extern "C" NOINLINE __attribute__((noreturn)) void WiiThreadExit(sptr result)
+{
+    // The detach ends with PalConsoleThreadExit.
+    PalConsoleDetachCurrentThread();
     KThreadExit(result);
     __builtin_unreachable();
 }

@@ -17,6 +17,11 @@
 // Checks that the current thread can run managed code, when it attaches to the runtime, and fails fast if not.
 void PalConsoleAttachThread();
 
+// Releases what the console keeps for the current thread, after it was detached from the runtime: its
+// thread-locals, if the console emulates them, or its claim on the FPU. Called when the start routine of a thread
+// that the runtime or System.Native created returns (PalConsoleDetachCurrentThread).
+void PalConsoleThreadExit();
+
 // The bounds of the current thread's native stack. A console that cannot ask its system for them can use the size
 // that PalConsoleThreadStarted (consolethread.h) recorded.
 bool PalConsoleGetStackBounds(void** stackLow, void** stackHigh);

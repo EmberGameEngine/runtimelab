@@ -631,7 +631,7 @@ thread_local TlsDestructionMonitor tls_destructionMonitor;
 #ifdef TARGET_CONSOLE
 // NAOT-LLVM: the consoles do not run the destructor of tls_destructionMonitor, so System.Native detaches the
 // threads that it created when they return (see consolethread.h). The monitor forgets the thread, so that it
-// is not detached twice where the destructor does run.
+// is not detached twice where the destructor does run. The console then releases what it keeps for the thread.
 extern "C" void PalConsoleDetachCurrentThread()
 {
     void* thread = tls_destructionMonitor.m_thread;
@@ -640,6 +640,7 @@ extern "C" void PalConsoleDetachCurrentThread()
         tls_destructionMonitor.SetThread(nullptr);
         RuntimeThreadShutdown(thread);
     }
+    PalConsoleThreadExit();
 }
 #endif
 

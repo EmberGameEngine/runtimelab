@@ -27,6 +27,11 @@ void PalConsoleThreadStarted(size_t stackSize)
     (void)stackSize;
 }
 
+// The thread-locals of the PSP are native, and the system frees them.
+void PalConsoleThreadExit()
+{
+}
+
 bool PalConsoleGetStackBounds(void** stackLow, void** stackHigh)
 {
     SceKernelThreadInfo info;
