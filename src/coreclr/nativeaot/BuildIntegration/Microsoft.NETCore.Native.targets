@@ -773,7 +773,26 @@ The .NET Foundation licenses this file to you under the MIT license.
       <CustomLinkerArg Condition="'$(WasmEnableSIMD)' == 'true'" Include="-msimd128" />
     </ItemGroup>
 
+    <!-- NAOT-LLVM: Emscripten expects every imported function to come from its own JS library, whichever module the import names, and
+         fails the link for the others. The compiler writes an empty definition in a JS library for each function that is imported
+         with WasmImportLinkage; the module does not use them, since it imports them from their own module. WasmImportSymbol does the
+         same for the imports which the compiler does not see, such as those of hand-written native code. -->
+    <PropertyGroup Condition="'$(_targetOS)' == 'browser'">
+      <_WasmImportStubsLibrary>$(NativeIntermediateOutputPath)$(TargetName).wasm-imports.lib.js</_WasmImportStubsLibrary>
+    </PropertyGroup>
+    <PropertyGroup Condition="'$(_targetOS)' == 'browser' and '@(WasmImportSymbol)' != ''">
+      <_WasmImportSymbolsLibrary>$(NativeIntermediateOutputPath)wasm-import-symbols.lib.js</_WasmImportSymbolsLibrary>
+    </PropertyGroup>
+    <ItemGroup Condition="'$(_WasmImportSymbolsLibrary)' != ''">
+      <_WasmImportSymbolsLibraryLine Include="addToLibrary({" />
+      <_WasmImportSymbolsLibraryLine Include="@(WasmImportSymbol->'  %(Identity): () =&gt; {},')" />
+      <_WasmImportSymbolsLibraryLine Include="})" />
+    </ItemGroup>
+    <WriteLinesToFile File="$(_WasmImportSymbolsLibrary)" Lines="@(_WasmImportSymbolsLibraryLine)" Overwrite="true" WriteOnlyWhenDifferent="true" Condition="'$(_WasmImportSymbolsLibrary)' != ''" />
+
     <ItemGroup Condition="'$(_targetOS)' == 'browser'" >
+      <CustomLinkerArg Include="--js-library &quot;$([System.IO.Path]::GetFullPath('$(_WasmImportStubsLibrary)').Replace('\', '/'))&quot;" Condition="Exists('$(_WasmImportStubsLibrary)')" />
+      <CustomLinkerArg Include="--js-library &quot;$([System.IO.Path]::GetFullPath('$(_WasmImportSymbolsLibrary)').Replace('\', '/'))&quot;" Condition="'$(_WasmImportSymbolsLibrary)' != ''" />
       <CustomLinkerArg Include="--js-library &quot;$(IlcFrameworkNativePath)pal_random.lib.js&quot;" Condition="'$(DotNetJsApi)' != 'true'" />
       <CustomLinkerArg Condition="'$(WasmHtmlTemplate)' != ''" Include="--shell-file &quot;$(WasmHtmlTemplate)&quot;" />
       <CustomLinkerArg Condition="'$(ExportsFile)' != '' and '$([System.IO.File]::ReadAllText($(ExportsFile)))' != ''" Include="-s EXPORTED_FUNCTIONS=@&quot;$(ExportsFile)&quot;" />
@@ -787,7 +806,6 @@ The .NET Foundation licenses this file to you under the MIT license.
       <CustomLinkerArg Include="-sJSPI;--js-library &quot;$(MSBuildThisFileDirectory.Replace('\', '/'))NaotJspi.lib.js&quot;" Condition="'$(WasmEnableJspi)' == 'true'" />
       <CustomLinkerArg Include="-s GLOBAL_BASE=$(IlcWasmGlobalBase)" />
       <CustomLinkerArg Include="-s TOTAL_STACK=$(IlcWasmStackSize)" />
-      <CustomLinkerArg Include="-s ERROR_ON_UNDEFINED_SYMBOLS=0" Condition="'$(IlcTreatWarningsAsErrors)' != 'true'" />
       <CustomLinkerArg Include="-s WASM_BIGINT=1" Condition="'$(WasmEnableJSBigIntIntegration)' == 'true'" />
       <CustomLinkerArg Include="-s DISABLE_EXCEPTION_CATCHING=0" Condition="'$(IlcLlvmExceptionHandlingModel)' == 'cpp'" />
       <!-- Selects the variants of the system libraries built for WASM exceptions; they define the exception tag. -->
@@ -832,7 +850,6 @@ The .NET Foundation licenses this file to you under the MIT license.
       <CustomLinkerArg Include="-Wl,--no-stack-first" Condition="'$(_ActualWasiSdkVersion)' != '25.0' and '$(LinkerFlavor)' == 'lld'" />
       <CustomLinkerArg Include="-Wl,--append-lld-flag=--no-stack-first" Condition="'$(_ActualWasiSdkVersion)' != '25.0' and '$(LinkerFlavor)' != 'lld'" />
       <CustomLinkerArg Include="-Wl,-z,stack-size=$(IlcWasmStackSize)" />
-      <CustomLinkerArg Include="-Wl,--warn-unresolved-symbols" />
       <CustomLinkerArg Include="-Wl,--fatal-warnings" Condition="'$(IlcTreatWarningsAsErrors)' == 'true'" />
       <!-- NAOT-LLVM: "-fwasm-exceptions" selects the C++ libraries built for them, and "libunwind" defines the "__cpp_exception" tag. -->
       <CustomLinkerArg Include="-fwasm-exceptions;-lunwind" Condition="'$(IlcLlvmExceptionHandlingModel)' == 'wasm'" />
