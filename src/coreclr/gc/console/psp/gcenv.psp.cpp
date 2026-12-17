@@ -9,7 +9,6 @@
 
 #include <stdint.h>
 #include <stdio.h>
-#include <unistd.h>
 
 #include <pspiofilemgr.h>
 #include <pspstdio.h>
@@ -24,7 +23,8 @@ static const size_t PageSize = 0x1000;
 // the later models when PARAM.SFO sets MEMSIZE.
 static const size_t DefaultWindowSize = 8 * 1024 * 1024;
 
-// The largest window the bitmaps of the window can describe without wasting the memory of the smallest model.
+// The largest window that the host can ask for through _nativeaot_memory_size. The PSP has 52 MB of user memory at
+// most, so this is a guess that only has to be larger than that.
 static const size_t MaxWindowSize = 64 * 1024 * 1024;
 
 // The id of the user partition of the kernel.
@@ -87,10 +87,10 @@ uint32_t ConsolePlatformCurrentProcessor(void)
     return 0;
 }
 
-// The PSP has one process; newlib's getpid returns a constant for it.
+// The PSP has one process and no id for it: newlib's getpid returns the id of the current thread.
 uint32_t ConsolePlatformProcessId(void)
 {
-    return (uint32_t)getpid();
+    return 1;
 }
 
 void ConsolePlatformDebugBreak(void)
@@ -104,8 +104,8 @@ void ConsolePlatformDebugOutput(const char* message, size_t length)
     sceIoWrite(sceKernelStderr(), message, (SceSize)length);
 }
 
-// The Allegrex has no L2 cache, only 16 KB of data cache; this sizes the first generation budget like the other
-// consoles do (a guess that has not been tuned).
+// The Allegrex has no L2 cache, only 16 KB of data cache, so the size of the largest cache would give a tiny first
+// generation. This is a guess, the value of the other consoles, that has not been tuned on a PSP.
 size_t ConsolePlatformCacheSize(void)
 {
     return 256 * 1024;
