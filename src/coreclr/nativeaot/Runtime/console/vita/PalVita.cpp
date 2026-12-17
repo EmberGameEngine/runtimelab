@@ -1,0 +1,42 @@
+// Licensed to the .NET Foundation under one or more agreements.
+// The .NET Foundation licenses this file to you under the MIT license.
+
+//
+// The PAL of the PS Vita, see PalConsole.h.
+//
+
+#include <sal.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <psp2/kernel/clib.h>
+#include <psp2/kernel/cpu.h>
+#include <psp2/kernel/threadmgr.h>
+#include <minipal/console/vita/vitabarrier.h>
+#include "config.h"
+#include "gcenv.h"
+#include "gcenv.ee.h"
+
+#include "PalConsole.h"
+
+void PalConsoleAttachThread()
+{
+    // The process-wide memory barrier only preempts the threads of the user cores.
+    if (sceKernelGetCpuId() >= MINIPAL_VITA_USER_CORE_COUNT)
+    {
+        PalPrintFatalError("Managed code can only run on threads of the user cores.\n");
+        RhFailFast();
+    }
+}
+
+bool PalConsoleGetStackBounds(void** stackLow, void** stackHigh)
+{
+    SceKernelThreadInfo info;
+    info.size = sizeof(info);
+    if (sceKernelGetThreadInfo(0, &info) < 0)
+    {
+        return false;
+    }
+    *stackLow = info.stack;
+    *stackHigh = (uint8_t*)info.stack + info.stackSize;
+    return true;
+}
