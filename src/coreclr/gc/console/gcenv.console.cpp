@@ -345,11 +345,15 @@ void GCToOSInterface::Sleep(uint32_t sleepMSec)
 #endif
 }
 
+// The consoles schedule strictly by priority and do not time-slice, and their zero sleeps and sched_yield only
+// yield to threads of the same priority. The GC yields when it waits for a lock or for another thread, which
+// may have a lower priority (the finalizer thread, or a game's worker thread that holds a GC lock). Most callers
+// pass a switchCount of 0, so the yield cannot escalate, and must let every lower priority run: it sleeps for
+// 1 ms, like PalSwitchToThread.
 void GCToOSInterface::YieldThread(uint32_t switchCount)
 {
 #if defined(TARGET_HORIZON)
-    // A zero sleep only yields to threads of the same priority; Horizon does not time-slice.
-    svcSleepThread(0);
+    svcSleepThread(1000000);
 #endif
 }
 

@@ -27,6 +27,7 @@
 #include <minipal/time.h>
 
 #include "consolememory.h"
+#include "consolethread.h"
 
 // pal_errno.h and pal_io.h need headers that newlib does not have.
 PALEXPORT int32_t SystemNative_GetErrNo(void);
@@ -224,7 +225,8 @@ struct LowLevelMonitor
     pthread_cond_t Condition;
 };
 
-static const clockid_t MonitorClock = CLOCK_MONOTONIC;
+// See CONSOLE_COND_CLOCK: the runtime's events use the same clock.
+static const clockid_t MonitorClock = CONSOLE_COND_CLOCK;
 
 LowLevelMonitor* SystemNative_LowLevelMonitor_Create(void)
 {
@@ -343,23 +345,54 @@ void SystemNative_LowLevelFutex_WakeByAddressSingle(int32_t* address)
     pthread_mutex_unlock(&s_futexLock);
 }
 
+typedef struct ThreadStart
+{
+    void* (*StartAddress)(void*);
+    void* Parameter;
+} ThreadStart;
+
+// The start routine of the threads that System.Native creates. Every managed thread and every thread of the
+// thread pool starts here, and the runtime detaches it when it returns (see PalConsoleDetachCurrentThread), so
+// that the GC does not walk a thread that no longer exists.
+static void* StartThread(void* argument)
+{
+    ThreadStart start = *(ThreadStart*)argument;
+    free(argument);
+
+    void* result = start.StartAddress(start.Parameter);
+    PalConsoleDetachCurrentThread();
+    return result;
+}
+
 int32_t SystemNative_CreateThread(uintptr_t stackSize, void* (*startAddress)(void*), void* parameter)
 {
+    ThreadStart* start = (ThreadStart*)malloc(sizeof(ThreadStart));
+    if (start == NULL)
+    {
+        return 0;
+    }
+    start->StartAddress = startAddress;
+    start->Parameter = parameter;
+
     pthread_attr_t attributes;
     if (pthread_attr_init(&attributes) != 0)
     {
+        free(start);
         return 0;
     }
 
     pthread_attr_setdetachstate(&attributes, PTHREAD_CREATE_DETACHED);
-    // The default stack of 32 KB is too small for managed code, as for the threads of the runtime.
-    int error = pthread_attr_setstacksize(&attributes, stackSize != 0 ? stackSize : 256 * 1024);
+    int error = pthread_attr_setstacksize(&attributes, stackSize != 0 ? stackSize : CONSOLE_DEFAULT_STACK_SIZE);
     pthread_t thread;
     if (error == 0)
     {
-        error = pthread_create(&thread, &attributes, startAddress, parameter);
+        error = pthread_create(&thread, &attributes, StartThread, start);
     }
     pthread_attr_destroy(&attributes);
+    if (error != 0)
+    {
+        free(start);
+    }
     return error == 0;
 }
 

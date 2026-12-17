@@ -70,18 +70,18 @@ Pass ILC the usual arguments for a native library, with these target arguments:
 
 Reference the assemblies in `llvm/` and `framework/`, and initialize `System.Private.CoreLib`, `System.Private.StackTraceMetadata`, `System.Private.TypeLoader` and `System.Private.Reflection.Execution` with `--initassembly`. Turn on invariant globalization, since there is no ICU. The SDK targets pass `--generateunmanagedentrypoints` and `--resilient` by default. Without the first, the runtime's exception helpers are missing at link time.
 
-Compile each bitcode module that ILC writes:
+Compile each bitcode module that ILC writes into its own directory, here `managed/`, so that the link below does not pick up the host's objects twice:
 
 ```bash
 clang --target=armv6k-none-eabihf -mcpu=mpcore -mfpu=vfp2 -mfloat-abi=hard -mtp=soft -O2 \
-  -ffunction-sections -fdata-sections -Wno-override-module -c module.bc -o module.o
+  -ffunction-sections -fdata-sections -Wno-override-module -c module.bc -o managed/module.o
 ```
 
 Link with devkitARM, then turn the ELF into a `.3dsx`:
 
 ```bash
 arm-none-eabi-g++ -specs=3dsx.specs -march=armv6k -mtune=mpcore -mfloat-abi=hard -mtp=soft \
-  -Wl,--no-enum-size-warning -o app.elf host.o *.o \
+  -Wl,--no-enum-size-warning -o app.elf host.o managed/*.o \
   $SDK/libbootstrapperdll.Llvm.o $SDK/libRuntime.Llvm.a $SDK/libEmulatedExceptionHandling.a \
   $SDK/libstandalonegc-disabled.Llvm.a $SDK/libSystem.Native.a $SDK/libaotminipal.a \
   -L$DEVKITPRO/libctru/lib -lctru -lm
@@ -100,7 +100,7 @@ The host is a regular libctru application that calls the managed exports.
 - Set `__ctru_heap_size` and `__ctru_linear_heap_size`. Otherwise libctru gives all free memory to its heaps and the runtime cannot commit any. The runtime allocates its native objects from the libctru heap. The address space above that heap holds the GC heap, the shadow stacks of the threads and the frozen objects of the managed libraries.
 - Set `__stacksize__` to a real stack size, for example 256 KB. The runtime gives each thread a shadow stack of the same size as its native stack and checks managed code against both.
 - Run managed code on core 0 only, from the main thread or from threads created on core 0 by libctru or pthreads (the default). The runtime has no way to order memory across cores, so it stops the process when a thread on another core calls into managed code.
-- A thread that has run managed code must never exit. libctru does not provide pthread keys, so the runtime is not told when a thread exits, and the next GC would read the freed thread.
+- A thread that the host created and that has run managed code must never exit. libctru does not run the destructors of thread locals, so the runtime is not told when such a thread exits, and the next GC would read the freed thread. The threads that the runtime creates (`new Thread(...)`, the thread pool) are detached when they return.
 
 ## Limitations
 
@@ -110,4 +110,4 @@ The host is a regular libctru application that calls the managed exports.
 - There is no cryptographic random source that minipal can use, so `RandomNumberGenerator` and `Guid.NewGuid` throw `CryptographicException`.
 - libctru turns on flush-to-zero and default NaN for every thread, so subnormal values become zero and NaN payloads are lost. Do not clear them: outside this mode, the VFP11 relies on support code to handle subnormal values.
 - There is no EventPipe and no crash dump.
-- Horizon does not time-slice threads. The runtime sleeps for 1 ms when it waits for another thread to reach a GC safe point.
+- Horizon does not time-slice threads, and a zero sleep only lets threads of the same priority run. The runtime and the GC sleep for 1 ms whenever they yield, for example while waiting for another thread to reach a GC safe point or to release a GC lock, so that threads of a lower priority make progress.

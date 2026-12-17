@@ -85,6 +85,14 @@
 
 #ifdef TARGET_CONSOLE
 #include "console/consolememory.h"
+#include "console/consolethread.h"
+#endif
+
+// NAOT-LLVM: the clock of the event conditions. Some consoles' pthreads only wait on CLOCK_REALTIME.
+#ifdef TARGET_CONSOLE
+#define UNIX_EVENT_CLOCK CONSOLE_COND_CLOCK
+#else
+#define UNIX_EVENT_CLOCK CLOCK_MONOTONIC
 #endif
 
 #ifdef TARGET_HORIZON
@@ -326,7 +334,7 @@ public:
 
 #if HAVE_PTHREAD_CONDATTR_SETCLOCK && !HAVE_CLOCK_GETTIME_NSEC_NP
         // Ensure that the pthread_cond_timedwait will use CLOCK_MONOTONIC
-        st = pthread_condattr_setclock(&attrs, CLOCK_MONOTONIC);
+        st = pthread_condattr_setclock(&attrs, UNIX_EVENT_CLOCK); // NAOT-LLVM: see UNIX_EVENT_CLOCK
         if (st != 0)
         {
             ASSERT_UNCONDITIONALLY("Failed to set UnixEvent condition variable wait clock");
@@ -389,7 +397,7 @@ public:
         if (milliseconds != INFINITE)
         {
 #if HAVE_PTHREAD_CONDATTR_SETCLOCK
-            clock_gettime(CLOCK_MONOTONIC, &endTime);
+            clock_gettime(UNIX_EVENT_CLOCK, &endTime); // NAOT-LLVM: see UNIX_EVENT_CLOCK
 #else
             // NAOT-LLVM: without pthread_condattr_setclock the condition waits on its default clock.
             clock_gettime(CLOCK_REALTIME, &endTime);
@@ -658,6 +666,21 @@ struct TlsDestructionMonitor
 thread_local TlsDestructionMonitor tls_destructionMonitor;
 #endif
 
+#ifdef TARGET_CONSOLE
+// NAOT-LLVM: the consoles do not run the destructor of tls_destructionMonitor, so System.Native detaches the
+// threads that it created when they return (see consolethread.h). The monitor forgets the thread, so that it
+// is not detached twice where the destructor does run.
+extern "C" void PalConsoleDetachCurrentThread()
+{
+    void* thread = tls_destructionMonitor.m_thread;
+    if (thread != nullptr)
+    {
+        tls_destructionMonitor.SetThread(nullptr);
+        RuntimeThreadShutdown(thread);
+    }
+}
+#endif
+
 // This thread local variable is used for delegate marshalling
 PLATFORM_THREAD_LOCAL intptr_t tls_thunkData;
 
@@ -870,10 +893,10 @@ bool PalStartBackgroundWork(_In_ BackgroundCallback callback, _In_opt_ void* pCa
 
     size_t stacksize = GetDefaultStackSizeSetting();
 #ifdef TARGET_CONSOLE
-    // The default stack of 32 KB is too small for the GC.
+    // NAOT-LLVM: the default stack of the consoles is too small for the GC.
     if (stacksize == 0)
     {
-        stacksize = 256 * 1024;
+        stacksize = CONSOLE_DEFAULT_STACK_SIZE;
     }
 #endif
     if (stacksize != 0)
