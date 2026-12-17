@@ -4,6 +4,10 @@
 # the CPU and ABI flags and the ExpandI64Shifts pass plugin, and assemble with pspdev's assembler, which knows
 # the Allegrex instructions. C++ uses the libstdc++ headers of pspdev; the runtime needs no part of libstdc++
 # that is not in them. Only the configuration checks link programs, with psp-o32-link.
+#
+# TODO-LLVM: the ExpandI64Shifts plugin works around LLVM's MIPS backend, which lowers 64-bit shifts by a variable
+# amount with unmasked 32-bit shifts that the optimizer may fold to zero (see eng/consoles/psp/ExpandI64Shifts.cpp).
+# Drop it from the wrappers and the SDK once LLVM is fixed.
 
 # The GC window is memory that the runtime takes at startup, see configureconsole.cmake.
 set(NAOT_CONSOLE_SMALL_GC_SEGMENTS 1)

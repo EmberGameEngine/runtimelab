@@ -12,7 +12,7 @@
 # the plugin also needs llvm-config and the LLVM headers.
 #
 # Usage: build-o32-sysroot.sh <sysroot> [step...]
-# Steps: fetch host plugin wrappers newlib pthread pspsdk shims crt builtins atomic support specs
+# Steps: fetch host plugin wrappers selftest newlib pthread pspsdk shims crt builtins atomic support specs
 set -euo pipefail
 
 if [[ $# -lt 1 ]]; then
@@ -189,6 +189,26 @@ step_wrappers() {
 	EOF
 }
 
+# The libraries of the sysroot and everything that is built with the wrappers need the plugin. Without it, LLVM keeps
+# the 64-bit shifts by a variable amount in the IR, where its MIPS backend can miscompile them, and a missing, stale
+# or unloadable plugin would go unnoticed. The test source has such shifts, so the wrappers must leave none of them
+# in its IR. The plain compile checks that the test sees them at all.
+step_selftest() {
+	log "ExpandI64Shifts self-test"
+	local src="$here/selftest/shifts.c" out="$B/selftest" shift_pattern='= (shl|lshr|ashr)( nuw| nsw| exact)* i64 [^,]+, %'
+	rm -rf "$out" && mkdir -p "$out"
+	"$CLANG" --target=mipsel-unknown-elf -mcpu=mips2 -mabi=32 -O2 -S -emit-llvm -nostdlibinc "$src" -o "$out/plain.ll"
+	"$CC32" -O2 -S -emit-llvm "$src" -o "$out/expanded.ll"
+	if ! grep -Eq "$shift_pattern" "$out/plain.ll"; then
+		echo "error: the self-test source has no 64-bit shift by a variable amount: $out/plain.ll" >&2
+		exit 1
+	fi
+	if grep -E "$shift_pattern" "$out/expanded.ll"; then
+		echo "error: psp-o32-clang left 64-bit shifts by a variable amount: is $PLUGIN loaded? See $out/expanded.ll" >&2
+		exit 1
+	fi
+}
+
 step_newlib() {
 	log "newlib"
 	rm -rf "$B/newlib" && mkdir -p "$B/newlib"
@@ -321,7 +341,7 @@ step_specs() {
 
 shift
 steps=("$@")
-[ ${#steps[@]} -eq 0 ] && steps=(fetch host plugin wrappers newlib pthread pspsdk shims crt builtins atomic support specs)
+[ ${#steps[@]} -eq 0 ] && steps=(fetch host plugin wrappers selftest newlib pthread pspsdk shims crt builtins atomic support specs)
 mkdir -p "$B"
 for s in "${steps[@]}"; do "step_$s"; done
 log done

@@ -7,6 +7,13 @@
 // x << ctlz(x) becomes 0 when the upper half of x is known to be zero, which broke the shortest formatting of float.
 // This pass masks the 32-bit shift amounts itself, after the optimizer has run, so no shift that reaches the backend
 // can be out of range.
+//
+// TODO-LLVM: remove this plugin, the loading of it by the wrappers of the sysroot (build-o32-sysroot.sh) and its
+// copy into the SDK (env.sh) once LLVM's MIPS backend masks the amounts itself. The bug is in
+// MipsTargetLowering::lowerShiftLeftParts and lowerShiftRightParts: they build the 32-bit shifts from ISD::SHL and
+// ISD::SRL nodes with the unmasked 64-bit amount, which is only defined below 32. No report of it was found in
+// LLVM's issue tracker; the reports of the same functions (a masked amount, and the condition of the select) are
+// about other defects. build-o32-sysroot.sh checks that the plugin is loaded.
 
 #include "llvm/IR/IRBuilder.h"
 #include "llvm/IR/InstIterator.h"
