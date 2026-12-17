@@ -316,9 +316,11 @@ FCIMPL2(Object *, RhpCheckedXchg, Object ** location, Object * value)
 }
 FCIMPLEND
 
-#if !defined(TARGET_LLVM) || defined(TARGET_WASM) || defined(TARGET_CONSOLE)
-// NAOT-LLVM: Native targets use the platform allocator and common stub from ThunksMapping. The consoles cannot
-// map executable data pages, so their allocation fails, which makes the managed thunk pool unsupported.
+// TODO-LLVM: no delegate thunks, a writable GS cookie and position dependent images, since the embedded platforms
+//   cannot map executable or protect pages; remove once ILC pregenerates delegate thunks. See issue #431.
+#if !defined(TARGET_LLVM) || defined(TARGET_WASM) || defined(TARGET_EMBEDDED)
+// NAOT-LLVM: Native targets use the platform allocator and common stub from ThunksMapping. The embedded platforms
+// cannot map executable data pages, so their allocation fails, which makes the managed thunk pool unsupported.
 FCIMPL1(HRESULT, RhAllocateThunksMapping, void ** ppThunksSection)
 {
     return E_FAIL;

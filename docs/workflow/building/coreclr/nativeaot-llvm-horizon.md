@@ -2,7 +2,7 @@
 
 Horizon is the OS of the Nintendo 3DS: an ARM11 MPCore (ARMv6K, VFPv2) with 64 MB of application memory. ILC compiles the managed code as it would for linux-arm. clang then compiles the bitcode for bare ARM, and devkitARM links it with the Horizon runtime and libctru into a homebrew `.3dsx`.
 
-The runtime uses the workstation GC without concurrent collections, the portable helpers and emulated exception handling. Its OS layer sits on newlib and libctru, in the shared [console layer](nativeaot-llvm-consoles.md). The managed libraries are the linux-arm ones, built with the LLVM flavor.
+The runtime uses the workstation GC without concurrent collections, the portable helpers and emulated exception handling. Its OS layer sits on newlib and libctru. Horizon is one of the [embedded platforms](nativeaot-llvm-embedded.md), which share most of that layer. The managed libraries are the linux-arm ones, built with the LLVM flavor.
 
 ## Prerequisites
 
@@ -16,15 +16,15 @@ The runtime uses the workstation GC without concurrent collections, the portable
 Run the following from the repository root.
 
 ```bash
-./eng/consoles/build-console-sdk.sh horizon
+./eng/embedded/build-embedded-sdk.sh horizon
 ```
 
-The script sources `eng/consoles/horizon/env.sh`, which checks `DEVKITPRO` and sets `DEVKITARM`. It builds the runtime into `artifacts/obj/coreclr/horizon.arm.Release` and installs it. It then copies the linux-arm managed libraries next to it. It stops if they are missing or not built with the runtime's offsets (`AsmOffsets.cs`, compared by hash with the `.nativeaot-flavor` stamp that the build of CoreLib writes) or for another byte order, and prints the commands that build them. The managed libraries need the offsets of the Horizon runtime, and `NativeAotLlvmAsmOffsets` points System.Private.CoreLib at that file, so that the offsets of a regular linux-arm build are not touched. On a clean checkout, run the printed commands, which look like this, then run the script again:
+The script sources `eng/embedded/horizon/env.sh`, which checks `DEVKITPRO` and sets `DEVKITARM`. It builds the runtime into `artifacts/obj/coreclr/horizon.arm.Release` and installs it. It then copies the linux-arm managed libraries next to it. It stops if they are missing or not built with the runtime's offsets (`AsmOffsets.cs`, compared by hash with the `.nativeaot-flavor` stamp that the build of CoreLib writes) or for another byte order, and prints the commands that build them. The managed libraries need the offsets of the Horizon runtime, and `NativeAotLlvmAsmOffsets` points System.Private.CoreLib at that file, so that the offsets of a regular linux-arm build are not touched. On a clean checkout, run the printed commands, which look like this, then run the script again:
 
 ```bash
 ./build.sh clr.nativeaotlibs -a arm -os linux -c Release /p:NativeAotLlvm=true /p:NativeAotLlvmAsmOffsets=$PWD/artifacts/obj/coreclr/horizon.arm.Release/nativeaot/Runtime/Llvm/AsmOffsets.cs
 ./build.sh libs.sfx -a arm -os linux -c Release /p:NativeAotLlvm=true /p:NativeAotLlvmAsmOffsets=$PWD/artifacts/obj/coreclr/horizon.arm.Release/nativeaot/Runtime/Llvm/AsmOffsets.cs
-./eng/consoles/build-console-sdk.sh horizon
+./eng/embedded/build-embedded-sdk.sh horizon
 ```
 
 The managed libraries land in the linux-arm output directories, so they replace the ones of a regular linux-arm build.

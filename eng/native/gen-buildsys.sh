@@ -131,11 +131,11 @@ if [[ "$host_arch" == "wasm" ]]; then
     fi
 fi
 
-# NAOT-LLVM: the consoles are built with clang against the sysroot of their SDK, with the toolchain file
-# console/<os>.toolchain.cmake (see configureconsole.cmake).
-cmake_extra_defines_console=()
-if [[ -n "$target_os" && -f "$scriptroot/console/$target_os.toolchain.cmake" ]]; then
-    cmake_extra_defines_console=("-DCLR_CMAKE_TARGET_OS=$target_os" "-DCMAKE_TOOLCHAIN_FILE=$scriptroot/console/$target_os.toolchain.cmake")
+# NAOT-LLVM: the embedded platforms are built with clang against the sysroot of their SDK, with the toolchain file
+# embedded/<os>.toolchain.cmake (see configureembedded.cmake), and with the pre-configured cache that they share.
+cmake_extra_defines_embedded=()
+if [[ -n "$target_os" && -f "$scriptroot/embedded/$target_os.toolchain.cmake" ]]; then
+    cmake_extra_defines_embedded=("-C" "$scriptroot/tryrun.embedded.cmake" "-DCLR_CMAKE_TARGET_OS=$target_os" "-DCMAKE_TOOLCHAIN_FILE=$scriptroot/embedded/$target_os.toolchain.cmake")
 fi
 
 $cmake_command \
@@ -146,7 +146,7 @@ $cmake_command \
   $cmake_extra_defines \
   "${__UnprocessedCMakeArgs[@]}" \
   "${cmake_extra_defines_wasm[@]}" \
-  "${cmake_extra_defines_console[@]}" \
+  "${cmake_extra_defines_embedded[@]}" \
   -S "$1" \
   -B "$2"
 

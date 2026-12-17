@@ -196,10 +196,12 @@ typedef DWORD (WINAPI *PTHREAD_START_ROUTINE)(void* lpThreadParameter);
  #define MemoryBarrier __sync_synchronize
 #endif // __riscv
 
-#ifdef TARGET_CONSOLE
-// NAOT-LLVM: the consoles whose CPU is not ARM.
-#include "../console/consolearch.h"
-#endif // TARGET_CONSOLE
+#ifdef TARGET_EMBEDDED
+// TODO-LLVM: the embedded platforms whose CPU is not ARM build the runtime with the ARM model; remove once ILC and the
+//   LLVM JIT target MIPS32 and PowerPC32. See issue #428.
+// NAOT-LLVM: the embedded platforms whose CPU is not ARM.
+#include "../embedded/embeddedarch.h"
+#endif // TARGET_EMBEDDED
 
 #endif // _MSC_VER
 

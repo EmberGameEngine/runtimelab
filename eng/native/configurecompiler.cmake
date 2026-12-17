@@ -869,8 +869,8 @@ if(CLR_CMAKE_TARGET_UNIX)
   elseif(CLR_CMAKE_TARGET_HAIKU)
     add_compile_definitions($<$<NOT:$<BOOL:$<TARGET_PROPERTY:IGNORE_DEFAULT_TARGET_OS>>>:TARGET_HAIKU>)
   endif()
-  # NAOT-LLVM: TARGET_<OS> and TARGET_CONSOLE for the consoles, see configureconsole.cmake.
-  naot_console_add_compile_definitions()
+  # NAOT-LLVM: TARGET_<OS> and TARGET_EMBEDDED for the embedded platforms, see configureembedded.cmake.
+  naot_embedded_add_compile_definitions()
   if(CLR_CMAKE_TARGET_BROWSER)
     add_compile_definitions($<$<NOT:$<BOOL:$<TARGET_PROPERTY:IGNORE_DEFAULT_TARGET_OS>>>:TARGET_BROWSER>)
   endif()
@@ -898,8 +898,8 @@ if(CLR_CMAKE_TARGET_OPENBSD)
   endif()
 endif()
 
-if(CLR_CMAKE_TARGET_CONSOLE)
-   # NAOT-LLVM: the toolchain files of the consoles set the CPU flags.
+if(CLR_CMAKE_TARGET_EMBEDDED)
+   # NAOT-LLVM: the toolchain files of the embedded platforms set the CPU flags.
 elseif(CLR_CMAKE_HOST_UNIX_ARM)
    if (NOT DEFINED CLR_ARM_FPU_TYPE)
      set(CLR_ARM_FPU_TYPE vfpv3)

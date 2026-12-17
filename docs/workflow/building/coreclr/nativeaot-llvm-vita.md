@@ -2,7 +2,7 @@
 
 The PS Vita has a quad-core Cortex-A9 (ARMv7-A, NEON), of which applications get three cores, and 512 MB of memory. ILC compiles the managed code as it would for linux-arm. clang then compiles the bitcode for bare ARMv7, and VitaSDK links it with the Vita runtime into a homebrew `.vpk`.
 
-The runtime is the one of [Horizon](nativeaot-llvm-horizon.md): the workstation GC without concurrent collections, the portable helpers and emulated exception handling. Its OS layer sits on newlib and pthread-embedded, and shares most of its code with Horizon (`src/coreclr/gc/console`, `src/coreclr/nativeaot/Runtime/console`, the console parts of `PalUnix.cpp` and `src/native/libs/System.Native/console`). What is specific to the Vita is in the `vita` directories next to them and in `src/native/minipal/console/vita`. The managed libraries are the linux-arm ones, built with the LLVM flavor.
+The runtime is the one of [Horizon](nativeaot-llvm-horizon.md): the workstation GC without concurrent collections, the portable helpers and emulated exception handling. Its OS layer sits on newlib and pthread-embedded, and shares most of its code with Horizon (`src/coreclr/gc/embedded`, `src/coreclr/nativeaot/Runtime/embedded`, the embedded platform parts of `PalUnix.cpp` and `src/native/libs/System.Native/embedded`). What is specific to the Vita is in the `vita` directories next to them and in `src/native/minipal/embedded/vita`. The managed libraries are the linux-arm ones, built with the LLVM flavor.
 
 ## Prerequisites
 
@@ -16,15 +16,15 @@ The runtime is the one of [Horizon](nativeaot-llvm-horizon.md): the workstation 
 Run the following from the repository root.
 
 ```bash
-./eng/consoles/build-console-sdk.sh vita
+./eng/embedded/build-embedded-sdk.sh vita
 ```
 
-The script sources `eng/consoles/vita/env.sh`, which checks `VITASDK`. It builds the runtime into `artifacts/obj/coreclr/vita.arm.Release` and installs it. It then copies the linux-arm managed libraries next to it. It stops if they are missing or older than the runtime's offsets (`AsmOffsets.cs`), and prints the commands that build them. The managed libraries need the offsets of the Vita runtime, and `NativeAotLlvmAsmOffsets` points System.Private.CoreLib at that file, so that the offsets of a regular linux-arm build are not touched. On a clean checkout, run the printed commands, which look like this, then run the script again:
+The script sources `eng/embedded/vita/env.sh`, which checks `VITASDK`. It builds the runtime into `artifacts/obj/coreclr/vita.arm.Release` and installs it. It then copies the linux-arm managed libraries next to it. It stops if they are missing or older than the runtime's offsets (`AsmOffsets.cs`), and prints the commands that build them. The managed libraries need the offsets of the Vita runtime, and `NativeAotLlvmAsmOffsets` points System.Private.CoreLib at that file, so that the offsets of a regular linux-arm build are not touched. On a clean checkout, run the printed commands, which look like this, then run the script again:
 
 ```bash
 ./build.sh clr.nativeaotlibs -a arm -os linux -c Release /p:NativeAotLlvm=true /p:NativeAotLlvmAsmOffsets=$PWD/artifacts/obj/coreclr/vita.arm.Release/nativeaot/Runtime/Llvm/AsmOffsets.cs
 ./build.sh libs.sfx -a arm -os linux -c Release /p:NativeAotLlvm=true /p:NativeAotLlvmAsmOffsets=$PWD/artifacts/obj/coreclr/vita.arm.Release/nativeaot/Runtime/Llvm/AsmOffsets.cs
-./eng/consoles/build-console-sdk.sh vita
+./eng/embedded/build-embedded-sdk.sh vita
 ```
 
 The managed libraries land in the linux-arm output directories, so they replace the ones of a regular linux-arm build. The Vita runtime has the same offsets as the Horizon one, so both SDKs take the same managed libraries.
@@ -42,7 +42,7 @@ Everything is in `artifacts/bin/coreclr/vita.arm.Release/aotsdk`.
 | `libRuntime.Llvm.a` | The runtime and the workstation GC. |
 | `libEmulatedExceptionHandling.a` | Exception dispatch for `LlvmExceptionHandlingModel=emulated`. |
 | `libstandalonegc-disabled.Llvm.a` | Turns off loading a standalone GC. |
-| `libSystem.Native.a` | The part of System.Native that the managed libraries need on the consoles. |
+| `libSystem.Native.a` | The part of System.Native that the managed libraries need on the embedded platforms. |
 | `libaotminipal.a` | Platform helpers used by the runtime and System.Native. |
 | `libbootstrapperdll.Llvm.o` | Startup code for a library that the host calls into. |
 | `llvm/` | System.Private.CoreLib and the other private managed libraries. |

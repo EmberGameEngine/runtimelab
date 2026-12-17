@@ -1,0 +1,128 @@
+# Builds the NativeAOT-LLVM runtime for the embedded platforms, without the managed libraries, and runs the tests of the
+# embedded platforms' OS layer that run on Linux. Build only: nothing here runs on a console or an emulator, and none of
+# these jobs is a required check.
+#
+# Jobs:
+#   host-tests   eng/embedded/run-host-tests.sh on Linux
+#   platforms    lists the embedded platforms: every eng/embedded/<os>/env.sh with an EMBEDDED_CI_IMAGE
+#   build        per platform, in its SDK container: eng/embedded/build-embedded-sdk.sh <os> --runtime-only, then
+#                eng/embedded/<os>/test-runtime.sh if the platform has one
+name: NativeAOT-LLVM embedded
+
+on:
+  pull_request:
+    branches:
+      - feature/NativeAOT-LLVM
+    paths:
+      - '.github/workflows/nativeaot-llvm-embedded.yml'
+      - 'eng/embedded/**'
+      - 'eng/native/**'
+      - 'src/coreclr/CMakeLists.txt'
+      - 'src/coreclr/gc/**'
+      - 'src/coreclr/nativeaot/Runtime/**'
+      - 'src/native/minipal/**'
+      - 'src/native/libs/System.Native/embedded/**'
+      - 'src/tests/nativeaot/Embedded/**'
+  push:
+    branches:
+      - feature/NativeAOT-LLVM
+    paths:
+      - '.github/workflows/nativeaot-llvm-embedded.yml'
+      - 'eng/embedded/**'
+      - 'eng/native/**'
+      - 'src/coreclr/CMakeLists.txt'
+      - 'src/coreclr/gc/**'
+      - 'src/coreclr/nativeaot/Runtime/**'
+      - 'src/native/minipal/**'
+      - 'src/native/libs/System.Native/embedded/**'
+      - 'src/tests/nativeaot/Embedded/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nativeaot-llvm-embedded-${{ github.ref }}
+  cancel-in-progress: true
+
+# The LLVM version of the clang that compiles the runtime, the one that the LLVM JIT is built with.
+env:
+  LLVM_VERSION: 22
+
+jobs:
+  host-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install ninja
+        run: sudo apt-get update && sudo apt-get install -y ninja-build
+      - name: Run the host tests
+        run: eng/embedded/run-host-tests.sh
+
+  platforms:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.list.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: list
+        run: |
+          entries=()
+          for env in eng/embedded/*/env.sh; do
+            image="$(sed -n 's/^EMBEDDED_CI_IMAGE=//p' "$env")"
+            if [[ -n "$image" ]]; then
+              os="$(basename "$(dirname "$env")")"
+              setup=false
+              if [[ -f "eng/embedded/$os/ci-setup.sh" ]]; then
+                setup=true
+              fi
+              entries+=("{\"os\":\"$os\",\"image\":\"$image\",\"setup\":$setup}")
+            fi
+          done
+          matrix="[$(IFS=,; echo "${entries[*]}")]"
+          echo "$matrix"
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: platforms
+    if: needs.platforms.outputs.matrix != '[]'
+    runs-on: ubuntu-latest
+    container: ${{ matrix.image }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.platforms.outputs.matrix) }}
+    name: build (${{ matrix.os }})
+    steps:
+      - name: Install git and clang
+        if: ${{ !matrix.setup }}
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates git gnupg lsb-release software-properties-common wget cmake ninja-build python3
+          wget -qO /tmp/llvm.sh https://apt.llvm.org/llvm.sh
+          bash /tmp/llvm.sh "$LLVM_VERSION"
+      - uses: actions/checkout@v4
+      - name: Restore the setup of the embedded platform
+        if: ${{ matrix.setup }}
+        uses: actions/cache@v4
+        with:
+          path: artifacts/embedded-ci/${{ matrix.os }}
+          key: embedded-ci-${{ matrix.os }}-${{ matrix.image }}-${{ hashFiles(format('eng/embedded/{0}/**', matrix.os), 'src/native/minipal/embedded/irqatomic.h') }}
+      - name: Set up the embedded platform
+        if: ${{ matrix.setup }}
+        env:
+          EMBEDDED_CI_DIR: ${{ github.workspace }}/artifacts/embedded-ci/${{ matrix.os }}
+        run: eng/embedded/${{ matrix.os }}/ci-setup.sh
+      - name: Build the runtime
+        run: LLVM_BIN="${LLVM_BIN:-/usr/lib/llvm-$LLVM_VERSION/bin}" eng/embedded/build-embedded-sdk.sh "${{ matrix.os }}" --runtime-only
+      - name: Test the runtime
+        run: |
+          if [ -x "eng/embedded/${{ matrix.os }}/test-runtime.sh" ]; then
+            LLVM_BIN="${LLVM_BIN:-/usr/lib/llvm-$LLVM_VERSION/bin}" "eng/embedded/${{ matrix.os }}/test-runtime.sh"
+          fi
+      - name: Upload the runtime
+        uses: actions/upload-artifact@v4
+        with:
+          name: nativeaot-llvm-${{ matrix.os }}-runtime
+          path: artifacts/bin/coreclr/${{ matrix.os }}.*.Release/aotsdk
+          retention-days: 7

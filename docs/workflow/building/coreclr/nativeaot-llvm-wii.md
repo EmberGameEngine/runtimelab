@@ -4,7 +4,7 @@ The Wii has one PowerPC 750 core (Broadway), big-endian, with a double-precision
 
 The GameCube has the same CPU family (Gekko) and the same libogc, but this port is for the Wii and the GameCube is not supported. Nothing builds or links against libogc's GameCube libraries (`-mogc`, `lib/cube`): the toolchain file compiles the runtime for the Wii (`-DHW_RVL -D__wii__`, whose libogc headers differ from the GameCube's) and its link flags use the Wii libraries (`-mrvl`, `lib/wii`). Neither the build nor CI links a GameCube program, and no GameCube program has run. Treat it as untested: someone who wants it has to build the runtime with the GameCube flags and check the memory map and the libogc differences.
 
-The runtime is the one of the [PSP](nativeaot-llvm-psp.md) and [Horizon](nativeaot-llvm-horizon.md): the workstation GC without concurrent collections, the portable helpers and emulated exception handling, on the console OS layer (`src/coreclr/gc/console`, `src/coreclr/nativeaot/Runtime/console`, the console parts of `PalUnix.cpp` and `src/native/libs/System.Native/console`), here over libogc's threads. What is specific to the Wii is in the `wii` directories of that layer and of `src/native/minipal/console`, in `eng/native/console/wii.toolchain.cmake` and in `eng/consoles/wii`. The managed libraries are the linux-arm ones, with CoreLib and the private libraries built big-endian.
+The runtime is the one of the [PSP](nativeaot-llvm-psp.md) and [Horizon](nativeaot-llvm-horizon.md): the workstation GC without concurrent collections, the portable helpers and emulated exception handling, on the embedded platform OS layer (`src/coreclr/gc/embedded`, `src/coreclr/nativeaot/Runtime/embedded`, the embedded platform parts of `PalUnix.cpp` and `src/native/libs/System.Native/embedded`), here over libogc's threads. What is specific to the Wii is in the `wii` directories of that layer and of `src/native/minipal/embedded`, in `eng/native/embedded/wii.toolchain.cmake` and in `eng/embedded/wii`. The managed libraries are the linux-arm ones, with CoreLib and the private libraries built big-endian.
 
 ## Big-endian ARM code on PowerPC
 
@@ -29,24 +29,24 @@ The JIT and ILC must come from the same tree, since the JIT asks ILC for byte-sw
 ninja -C artifacts/obj/coreclr/osx.arm64.Release clrjit_universal_llvm32_arm64 jitinterface_arm64
 # ILC, after copying the two libraries to artifacts/bin/coreclr/osx.arm64.Release/
 ./dotnet.sh build src/coreclr/tools/aot/ILCompiler/ILCompiler.csproj -c Release
-./eng/consoles/build-console-sdk.sh wii
+./eng/embedded/build-embedded-sdk.sh wii
 ```
 
-The script sources `eng/consoles/wii/env.sh`, which checks `DEVKITPRO`, sets `DEVKITPPC`, and says that the managed libraries are the linux-arm ones built big-endian (`CONSOLE_BYTE_ORDER=big`). It builds the runtime into `artifacts/obj/coreclr/wii.arm.Release` and installs it. With `--runtime-only` it stops there: that is what the build-only CI job runs, in the `devkitpro/devkitppc` image, followed by `eng/consoles/wii/test-runtime.sh`. Without it, the script copies the managed libraries next to the runtime. It stops if they are missing or were not built for this runtime, and prints the commands that build them. They must be built big-endian (`IsBigEndian`), with the offsets of the Wii runtime: `NativeAotLlvmAsmOffsets` points System.Private.CoreLib at that file, so that the offsets of a regular linux-arm build are not touched. On a clean checkout, run the printed commands, which look like this, then run the script again:
+The script sources `eng/embedded/wii/env.sh`, which checks `DEVKITPRO`, sets `DEVKITPPC`, and says that the managed libraries are the linux-arm ones built big-endian (`EMBEDDED_BYTE_ORDER=big`). It builds the runtime into `artifacts/obj/coreclr/wii.arm.Release` and installs it. With `--runtime-only` it stops there: that is what the build-only CI job runs, in the `devkitpro/devkitppc` image, followed by `eng/embedded/wii/test-runtime.sh`. Without it, the script copies the managed libraries next to the runtime. It stops if they are missing or were not built for this runtime, and prints the commands that build them. They must be built big-endian (`IsBigEndian`), with the offsets of the Wii runtime: `NativeAotLlvmAsmOffsets` points System.Private.CoreLib at that file, so that the offsets of a regular linux-arm build are not touched. On a clean checkout, run the printed commands, which look like this, then run the script again:
 
 ```bash
 ./build.sh clr.nativeaotlibs -a arm -os linux -c Release /p:NativeAotLlvm=true /p:NativeAotLlvmAsmOffsets=$PWD/artifacts/obj/coreclr/wii.arm.Release/nativeaot/Runtime/Llvm/AsmOffsets.cs /p:IsBigEndian=true
 ./build.sh libs.sfx -a arm -os linux -c Release /p:NativeAotLlvm=true
 ./dotnet.sh build src/libraries/System.Security.Cryptography/src/System.Security.Cryptography.csproj -c Release \
   -f net11.0-browser -p:TargetOS=browser -p:TargetArchitecture=wasm -p:RuntimeFlavor=CoreCLR
-./eng/consoles/build-console-sdk.sh wii
+./eng/embedded/build-embedded-sdk.sh wii
 ```
 
-The managed libraries of every console land in `artifacts/bin/coreclr/linux.arm.Release/aotsdk/llvm`, and the little-endian ones of Horizon and the PSP and the big-endian ones of the Wii replace each other. The build of CoreLib therefore writes `.nativeaot-flavor` next to them, with the byte order and the hash of the `AsmOffsets.cs` it was built with, and the script refuses libraries of the other byte order or of another runtime build. Build the SDKs of the consoles one after the other from one checkout, rebuilding the managed libraries for each, or from separate checkouts (`MANAGED_ARTIFACTS`).
+The managed libraries of every embedded platform land in `artifacts/bin/coreclr/linux.arm.Release/aotsdk/llvm`, and the little-endian ones of Horizon and the PSP and the big-endian ones of the Wii replace each other. The build of CoreLib therefore writes `.nativeaot-flavor` next to them, with the byte order and the hash of the `AsmOffsets.cs` it was built with, and the script refuses libraries of the other byte order or of another runtime build. Build the SDKs of the embedded platforms one after the other from one checkout, rebuilding the managed libraries for each, or from separate checkouts (`MANAGED_ARTIFACTS`).
 
 The big-endian build changes only CoreLib and the private libraries, so `FRAMEWORK_ARTIFACTS` can point at the `artifacts` directory of a checkout that built the linux-arm framework instead of `libs.sfx`. `MANAGED_ARTIFACTS` and `JOBS` work as for Horizon.
 
-All console SDKs take System.Security.Cryptography from the browser build: its hashes are managed, and `RandomNumberGenerator` goes through `SystemNative_GetCryptographicallySecureRandomBytes`, where the Unix build would load OpenSSL at run time. That keeps libraries that reference it on rare paths (System.Text.Json seeds its own Marvin hash with it) linkable.
+All embedded platform SDKs take System.Security.Cryptography from the browser build: its hashes are managed, and `RandomNumberGenerator` goes through `SystemNative_GetCryptographicallySecureRandomBytes`, where the Unix build would load OpenSSL at run time. That keeps libraries that reference it on rare paths (System.Text.Json seeds its own Marvin hash with it) linkable.
 
 ## SDK layout
 
@@ -57,7 +57,7 @@ Everything is in `artifacts/bin/coreclr/wii.arm.Release/aotsdk`.
 | `libRuntime.Llvm.a` | The runtime and the workstation GC. |
 | `libEmulatedExceptionHandling.a` | Exception dispatch for `LlvmExceptionHandlingModel=emulated`. |
 | `libstandalonegc-disabled.Llvm.a` | Turns off loading a standalone GC. |
-| `libSystem.Native.a` | The part of System.Native that the managed libraries need on the consoles. |
+| `libSystem.Native.a` | The part of System.Native that the managed libraries need on the embedded platforms. |
 | `libaotminipal.a` | Platform helpers used by the runtime and System.Native. |
 | `libstdc++compat.a` | The nothrow `new` and `delete` that the runtime calls. devkitPPC's gcc links no C++ library. |
 | `libbootstrapperdll.Llvm.o` | Startup code for a library that the host calls into. |
@@ -103,14 +103,14 @@ The runtime manages its window like the PSP's: reserving and committing mark pag
 
 ## Threads
 
-The 750 has one core. The process-wide memory barrier orders the accesses of the current thread (`sync`), and the 64-bit atomics mask interrupts (`src/native/minipal/console/wii/atomic.c`, over `irqatomic.h`). libogc runs no thread-exit hooks and no TLS destructors. The threads that the runtime and System.Native create run the destructors of their thread-locals and free them when their start routine returns; for the threads of the host see Host requirements.
+The 750 has one core. The process-wide memory barrier orders the accesses of the current thread (`sync`), and the 64-bit atomics mask interrupts (`src/native/minipal/embedded/wii/atomic.c`, over `irqatomic.h`). libogc runs no thread-exit hooks and no TLS destructors. The threads that the runtime and System.Native create run the destructors of their thread-locals and free them when their start routine returns; for the threads of the host see Host requirements.
 
 ## Limitations
 
 - There is no cryptographic random source: libogc has none, and devkitPPC's newlib `getentropy` needs a `_getentropy_r` that libogc does not provide. `RandomNumberGenerator` and `Guid.NewGuid` throw `CryptographicException`.
 - P/Invokes and unmanaged entry points must not take or return structures by value: ILC lowers them for ARM. Pass pointers to them instead.
 - There are no signals. A hardware fault ends the process. Dolphin with the MMU off reads low addresses without faulting, so a null dereference in native code can pass silently.
-- `Exception.StackTrace` is null, as on every NativeAOT-LLVM console.
+- `Exception.StackTrace` is null, as on every NativeAOT-LLVM embedded platform.
 - On big-endian targets the JIT does not fold `CreateSpan` data (it loads the swapped copy at run time), does not unroll string and span comparisons, and keeps a wide load before a narrowing cast. SIMD constants are still in host order; the 750 has no SIMD the JIT uses.
 - There is no EventPipe and no crash dump.
 - The GameCube is not supported, see the top of this document.
@@ -122,4 +122,4 @@ Dolphin runs a DOL directly, as a Wii or GameCube program. Its log shows `OSRepo
 
 ## Tests
 
-`src/tests/nativeaot/Console/Wii` has a link test for the 64-bit atomics, which the build-only CI job runs (`eng/consoles/wii/test-runtime.sh`), and a managed smoke test (`WiiSmoke.cs`) for Dolphin or a Wii that checks the byte order of the managed libraries, the data that ILC swaps, formatting, threads, the stack bounds, thread-locals and a resource. Its README says how to build and run them. Nothing in CI runs on a console or an emulator.
+`src/tests/nativeaot/Embedded/Wii` has a link test for the 64-bit atomics, which the build-only CI job runs (`eng/embedded/wii/test-runtime.sh`), and a managed smoke test (`WiiSmoke.cs`) for Dolphin or a Wii that checks the byte order of the managed libraries, the data that ILC swaps, formatting, threads, the stack bounds, thread-locals and a resource. Its README says how to build and run them. Nothing in CI runs on a console or an emulator.
