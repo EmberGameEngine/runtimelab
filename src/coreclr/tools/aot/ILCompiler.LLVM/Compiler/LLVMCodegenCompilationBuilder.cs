@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 
 using ILCompiler.DependencyAnalysis;
@@ -181,6 +182,13 @@ namespace ILCompiler
                             throw new ArgumentException("LLVM module count must be positive");
                         }
                         break;
+                    case "LlvmThunkPoolSize":
+                        ThunkPoolSize = int.Parse(value, CultureInfo.InvariantCulture);
+                        if (ThunkPoolSize < 1)
+                        {
+                            throw new ArgumentException("The LLVM thunk pool size must be positive");
+                        }
+                        break;
                     case "ObjectWriter":
                         UseLlvmIrObjectWriter = value switch
                         {
@@ -202,6 +210,9 @@ namespace ILCompiler
         public CorInfoLlvmEHModel ExceptionHandlingModel { get; private set; }
 
         public bool PartitionByMethod { get; private set; }
+
+        // The number of thunks in each thunk pool (one pool per thunk target). Pools cannot grow at run time.
+        public int ThunkPoolSize { get; private set; } = LlvmThunkPoolNode.DefaultThunkCount;
 
         // The number of modules (more precisely, the number of groups of types that the methods are split into). Many
         // small modules let the native build recompile only the ones that an edit changed. Zero means that the compilation

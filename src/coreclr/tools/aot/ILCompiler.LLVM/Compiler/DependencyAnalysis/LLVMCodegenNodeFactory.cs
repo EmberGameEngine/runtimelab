@@ -18,6 +18,7 @@ namespace ILCompiler.DependencyAnalysis
     internal sealed class LLVMCodegenNodeFactory : NodeFactory, ILlvmAbiClassifier
     {
         private readonly CorInfoLlvmEHModel _ehModel;
+        private readonly int _thunkPoolSize;
 
         private readonly Dictionary<string, ExternMethodCellNode> _externMethodCells = new();
         private readonly NodeCache<ExternMethodCellNode, ExternWasmMethodNode> _externWasmMethods =
@@ -54,12 +55,10 @@ namespace ILCompiler.DependencyAnalysis
                   typeMapManager)
         {
             _ehModel = options.ExceptionHandlingModel;
+            _thunkPoolSize = options.ThunkPoolSize;
         }
 
         public override bool TargetsEmulatedEH() => _ehModel is CorInfoLlvmEHModel.CORINFO_LLVM_EH_EMULATED;
-
-        public LlvmValueType GetNativeStructType(TypeDesc type, bool isReturn, bool vectorCall) =>
-            LlvmNativeAbi.ClassifyStruct(type, isReturn, vectorCall);
 
         // A direct P/Invoke can target a static archive. Only use dllimport for
         // exact SDK exports, excluding the CRT which can also be linked statically.
@@ -113,7 +112,7 @@ namespace ILCompiler.DependencyAnalysis
         /// Gets the pool of statically compiled thunks for a thunk target. See <see cref="LlvmThunkPoolNode"/>.
         /// </summary>
         internal LlvmThunkPoolNode LlvmThunkPool(MethodDesc target) =>
-            _llvmThunkPools.GetOrAdd(target, static target => new LlvmThunkPoolNode(target));
+            _llvmThunkPools.GetOrAdd(target, (target, size) => new LlvmThunkPoolNode(target, size), _thunkPoolSize);
 
         internal List<LlvmThunkPoolNode> GetMarkedLlvmThunkPools()
         {

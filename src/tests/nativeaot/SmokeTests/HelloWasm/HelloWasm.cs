@@ -321,6 +321,8 @@ internal unsafe partial class Program
 
         TestStaticAbiCompatibleSignatures();
 
+        TestInt128NativeAbi();
+
 #if !CODEGEN_WASI // Easier to test with Javascript/Emscripten.
         TestNamedModuleCall();
 
@@ -1569,6 +1571,8 @@ internal unsafe partial class Program
             FailTest("object not alive when still referenced");
             return wr;
         }
+        // Keep 'o' referenced up to here: its dead shadow stack slot is cleared before the GCs otherwise.
+        GC.KeepAlive(o);
         o = null;
         if (!wr.IsAlive)
         {
@@ -2193,6 +2197,26 @@ internal unsafe partial class Program
 
     [DllImport("StaticModule2", EntryPoint = "CommonStaticFunctionName")]
     private static extern uint CallAbiCompatFunctionWitUint(uint arg);
+
+    // NAOT-LLVM: with "LlvmInt128ByValue" (HelloWasm.props), Int128 follows the C ABI of "__int128".
+    [DllImport("*")]
+    private static extern Int128 Int128MulAdd(Int128 a, int b, Int128 c);
+
+    [DllImport("*")]
+    private static extern unsafe Int128 CallInt128Callback(delegate* unmanaged<int, Int128, double, UInt128, Int128> callback, Int128 a);
+
+    [UnmanagedCallersOnly]
+    private static Int128 Int128Callback(int a, Int128 b, double c, UInt128 d) => a + b + (Int128)(long)(c * 2) + (Int128)d;
+
+    private static unsafe void TestInt128NativeAbi()
+    {
+        StartTest("Int128 in the native ABI");
+        Int128 big = new Int128(0x0123456789ABCDEF, 0xFEDCBA9876543210);
+        Int128 mulAdd = Int128MulAdd(big, 3, -5);
+        Int128 callback = CallInt128Callback(&Int128Callback, big);
+        EndTest(mulAdd == big * 3 - 5 && callback == 7 + big + 5 + (Int128)((UInt128)big << 1),
+            $"Int128MulAdd: {mulAdd}, CallInt128Callback: {callback}");
+    }
 
     private static void TestStaticAbiCompatibleSignatures()
     {
@@ -4773,6 +4797,12 @@ internal unsafe partial class Program
             return;
         }
 
+        if (!TestShadowTailCallsInStackTrace())
+        {
+            FailTest("TestShadowTailCallsInStackTrace failed");
+            return;
+        }
+
         if (s_usingPreciseVirtualUnwind)
         {
             if (!TestCompilerGeneratedCodeInStackTrace())
@@ -5130,6 +5160,75 @@ internal unsafe partial class Program
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
+    private static unsafe bool TestShadowTailCallsInStackTrace()
+    {
+        // A "NoInlining" method must stay in the stack trace, so it cannot drop its frame with a (shadow) tail call.
+        try
+        {
+            NoInliningTailCaller(new object());
+            PrintLine("No exception thrown from NoInliningTailCaller");
+            return false;
+        }
+        catch (Exception e)
+        {
+            string st = new StackTrace(e).ToString();
+            if (!st.Contains(nameof(ThrowIfNotNull)) || !st.Contains(nameof(NoInliningTailCaller)) ||
+                !st.Contains(nameof(TestShadowTailCallsInStackTrace)))
+            {
+                PrintLine($"Unexpected stack trace from NoInliningTailCaller:\n{st}");
+                return false;
+            }
+        }
+
+        // Other methods may leave the stack trace, but the frames before and after them must still be walkable.
+        // The call is made through a function pointer so that the caller is compiled as a separate method.
+        try
+        {
+            ((delegate*<object, void>)&TailCaller)(new object());
+            PrintLine("No exception thrown from TailCaller");
+            return false;
+        }
+        catch (Exception e)
+        {
+            string st = new StackTrace(e).ToString();
+            if (!st.Contains(nameof(ThrowIfNotNull)) || !st.Contains(nameof(TestShadowTailCallsInStackTrace)))
+            {
+                PrintLine($"Unexpected stack trace from TailCaller:\n{st}");
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void NoInliningTailCaller(object obj)
+    {
+        object local = new object();
+        GC.Collect();
+        GC.KeepAlive(local);
+        ThrowIfNotNull(obj);
+    }
+
+    private static void TailCaller(object obj)
+    {
+        object local = new object();
+        GC.Collect();
+        GC.KeepAlive(local);
+        ThrowIfNotNull(obj);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void ThrowIfNotNull(object obj)
+    {
+        if (obj != null)
+        {
+            GC.Collect(); // Scan the shadow stack with the frame of the tail caller replaced.
+            throw new Exception();
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private static bool TestCompilerGeneratedCodeInStackTrace()
     {
         // First, an open static delegate invoke thunk.
@@ -5287,6 +5386,19 @@ internal unsafe partial class Program
         {
             FailTest("ToTitleCase(ru) comparison failed");
             return;
+        }
+
+        if (OperatingSystem.IsBrowser())
+        {
+            // The names come from the "Intl" API of the JS host, which gives the codes when it does not have them.
+            bool hostHasNames = JSInterop.InternalCalls.InvokeJSUnmarshalled(out _, "HasIntlDisplayNames", IntPtr.Zero, IntPtr.Zero, IntPtr.Zero) == 1;
+            (string englishName, string nativeName) = hostHasNames ? ("French (France)", "français (France)") : ("fr (FR)", "fr (FR)");
+            CultureInfo fr = CultureInfo.GetCultureInfo("fr-FR");
+            if (fr.EnglishName != englishName || fr.NativeName != nativeName)
+            {
+                FailTest($"Culture names of fr-FR: '{fr.EnglishName}', '{fr.NativeName}'");
+                return;
+            }
         }
 
         TimeZoneInfo tz = TimeZoneInfo.FindSystemTimeZoneById("Europe/Moscow");
@@ -5492,8 +5604,12 @@ class EventLoopTestClass
 
         TimeSpan delay = TimeSpan.FromMilliseconds(25);
         long startTime = Stopwatch.GetTimestamp();
+        // The shorter timer below replaces the JS timeout of this one, which must then be cancelled: a JS host would
+        // otherwise only exit once it has elapsed.
+        Timer replacedTimer = new Timer(_ => Environment.FailFast("A disposed timer fired"), null, TimeSpan.FromMinutes(10), Timeout.InfiniteTimeSpan);
         using (PeriodicTimer timer = new PeriodicTimer(delay))
         {
+            replacedTimer.Dispose();
             await timer.WaitForNextTickAsync();
         }
         TimeSpan elapsed = Stopwatch.GetElapsedTime(startTime);

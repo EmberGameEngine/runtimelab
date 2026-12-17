@@ -90,11 +90,25 @@ void Thread::DestroyShadowStack()
 }
 #endif // !HOST_WASM
 
-extern "C" NOINLINE void RhpFailFastForStackOverflow()
+extern "C" NOINLINE void F_CALL_CONV RhpFailFastForStackOverflow()
 {
     PalPrintFatalError("\nProcess is terminating due to StackOverflowException.\n");
     RhFailFast();
 }
+
+#ifdef HOST_WASM
+// Called in the prolog of managed methods with native frames, see "emitNativeFrameOverflowCheck" in the LLVM JIT.
+// The caller has already moved the native stack pointer to the end of its frame, and this function has no frame
+// of its own, so its frame address is the caller's stack pointer. A single call keeps the code of each caller
+// small. Before a thread is attached, the limit is null and the check passes.
+extern "C" NOINLINE void RhpCheckNativeStack()
+{
+    if ((uint8_t*)__builtin_frame_address(0) < (uint8_t*)RhpNativeStackLimit)
+    {
+        RhpFailFastForStackOverflow();
+    }
+}
+#endif // HOST_WASM
 
 // Whether the shadow stack has enough room left for "RuntimeHelpers.EnsureSufficientExecutionStack". The
 // native stack is checked by the managed code.
