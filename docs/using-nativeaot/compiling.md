@@ -31,11 +31,29 @@ Note that it is important to use _the same version_ for both packages to avoid p
 
 ## Adjust the project configuration
 
-NativeAOT-LLVM is not integrated into the SDK, so first remove
+Set up the project as follows for WebAssembly. `PublishAot` needs the extra `KnownILCompilerPack` item: the SDK has no compiler for the WebAssembly runtime identifiers and otherwise stops with `NETSDK1203: Ahead-of-time compilation is not supported for the target runtime identifier 'browser-wasm'`, before it restores any package. The item tells it to use the packages from the previous step instead (set `IlcLlvmPackageVersion` to the exact version of those packages):
 ```xml
-<PublishAot>true</PublishAot>
+<PropertyGroup>
+  <IlcLlvmPackageVersion>11.0.1-dev</IlcLlvmPackageVersion>
+  <PublishAot>true</PublishAot>
+  <NativeCodeGen>llvm</NativeCodeGen>
+  <MSBuildEnableWorkloadResolver>false</MSBuildEnableWorkloadResolver>
+</PropertyGroup>
+
+<ItemGroup>
+  <KnownILCompilerPack Remove="Microsoft.DotNet.ILCompiler" />
+  <KnownILCompilerPack Include="Microsoft.DotNet.ILCompiler.LLVM"
+                       TargetFramework="net11.0"
+                       ILCompilerPackNamePattern="runtime.**RID**.Microsoft.DotNet.ILCompiler.LLVM"
+                       ILCompilerRuntimePackNamePattern="runtime.**RID**.Microsoft.DotNet.ILCompiler.LLVM"
+                       ILCompilerPackVersion="$(IlcLlvmPackageVersion)"
+                       ILCompilerPortableRuntimeIdentifiers="win-x64;linux-x64;browser-wasm;wasi-wasm"
+                       ILCompilerRuntimeIdentifiers="win-x64;linux-x64;browser-wasm;wasi-wasm" />
+</ItemGroup>
 ```
-from any `PropertyGroup` tags if you have it. Instead, add
+The runtime identifiers of the machine that compiles (`win-x64`, `linux-x64`, and so on) must be in both lists. See the [smoke test project](../../eng/pipelines/runtimelab/smoke-test-publishaot/PublishAotSmokeTest.csproj).
+
+Without `PublishAot`, the packages compile the application when it is published for a WebAssembly runtime identifier. In that case leave the item out and add
 ```xml
 <PropertyGroup>
   <PublishTrimmed>true</PublishTrimmed>
@@ -43,6 +61,10 @@ from any `PropertyGroup` tags if you have it. Instead, add
   <MSBuildEnableWorkloadResolver>false</MSBuildEnableWorkloadResolver>
 </PropertyGroup>
 ```
+
+Only `dotnet publish` uses NativeAOT. In projects of the SDK's WebAssembly workloads (Blazor WebAssembly and others), build and run keep using the SDK's Mono runtime, and its runtime pack is still restored.
+
+For the native targets (such as `win-x64`), `PublishAot` together with `<NativeCodeGen>llvm</NativeCodeGen>` selects the LLVM compiler; see the [smoke test project](../../eng/pipelines/runtimelab/smoke-test/SmokeTest.csproj).
 
 Note that the wasm-tools workload is identified as a dependency even though its not used, and this confuses the toolchain, hence `MSBuildEnableWorkloadResolver=false`.
 

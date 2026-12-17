@@ -199,6 +199,11 @@ if ($Test -eq "runtime-async-test")
 }
 else
 {
+    if (!$IsNative)
+    {
+        # PublishAot on WebAssembly, set up as docs/using-nativeaot/compiling.md describes.
+        Test-Application "smoke-test-publishaot" "PublishAotSmokeTest"
+    }
     # Native LLVM targets dehydrate data like regular NativeAOT: on Windows only when the project asks for it, which this one does.
     Test-Application "smoke-test" "SmokeTest" -Dehydrated $IsNative
     # The reflection-based JSON resolver with TrimUnusedJsonConverters.
