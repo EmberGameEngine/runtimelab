@@ -156,14 +156,18 @@
     <ItemGroup>
       <CustomLinkerArg Include="@(_DotNetJsLinkerFlag)" />
     </ItemGroup>
-    <ReadLinesFromFile File="$(ExportsFile)">
+    <!-- NAOT-LLVM: The compiler writes the exports file only when it runs, while the exported functions of the project may
+         change between links. The link takes a file of its own, which is built anew from both. -->
+    <ReadLinesFromFile File="$(ExportsFile)" Condition="Exists('$(ExportsFile)')">
       <Output TaskParameter="Lines" ItemName="_ExistingExports" />
     </ReadLinesFromFile>
     <ItemGroup>
-      <_ExportsToAddToExportsFile Include="@(EmccExportedFunction)" />
-      <_ExportsToAddToExportsFile Remove="@(_ExistingExports)" />
+      <_LinkExport Include="@(_ExistingExports);@(EmccExportedFunction)" />
     </ItemGroup>
-    <WriteLinesToFile File="$(ExportsFile)" Lines="@(_ExportsToAddToExportsFile)" Overwrite="false" Condition="'@(_ExportsToAddToExportsFile->Count())' != '0'" />
+    <PropertyGroup>
+      <_LinkExportsFile>$(NativeIntermediateOutputPath)$(TargetName).link$([System.IO.Path]::GetExtension('$(ExportsFile)'))</_LinkExportsFile>
+    </PropertyGroup>
+    <WriteLinesToFile File="$(_LinkExportsFile)" Lines="@(_LinkExport->Distinct())" Overwrite="true" WriteOnlyWhenDifferent="true" />
   </Target>
   <!-- The ICU data is not linked into the module: the loader picks a data file of the runtime pack by the language
        of the browser and hands it to the native side. The properties are those of the WebAssembly SDK. -->
