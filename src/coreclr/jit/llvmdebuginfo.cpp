@@ -15,6 +15,14 @@
 #include "llvm/IR/DIBuilder.h"
 #pragma warning(pop)
 
+// LLVM 23 renamed DITypeRefArray to DITypeArray.
+#if LLVM_VERSION_MAJOR >= 23
+namespace llvm
+{
+using DITypeRefArray = DITypeArray;
+}
+#endif
+
 using namespace llvm::dwarf;
 
 using llvm::DIBuilder;

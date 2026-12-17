@@ -135,6 +135,16 @@ inline ArrayRef<T> AsRef(const jitstd::vector<T>& vec)
     return vec.empty() ? ArrayRef<T>() : ArrayRef<T>(&vec[0], vec.size());
 }
 
+// LLVM 23 made getTerminator() assume a terminated block.
+inline Instruction* getTerminatorOrNull(llvm::BasicBlock* block)
+{
+#if LLVM_VERSION_MAJOR >= 23
+    return block->getTerminatorOrNull();
+#else
+    return block->getTerminator();
+#endif
+}
+
 enum HelperFuncInfoFlags
 {
     HFIF_NONE = 0,
