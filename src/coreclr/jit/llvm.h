@@ -279,6 +279,9 @@ public:
     {
     }
 
+    // NAOT-LLVM: the struct descriptors are owned by the context.
+    ~SingleThreadedCompilationContext();
+
     static CORINFO_LLVM_DEBUG_TYPE_HANDLE EmitDebugTypeInfo(SingleThreadedCompilationContext* context, CORINFO_LLVM_TYPE_DEBUG_INFO* pInfo);
     static CORINFO_LLVM_DEBUG_METHOD_DECL_HANDLE EmitDebugMethodDecl(SingleThreadedCompilationContext* context, CORINFO_LLVM_METHOD_DECL_DEBUG_INFO* pInfo);
     TypeDebugInfoModule* GetDebugTypes();

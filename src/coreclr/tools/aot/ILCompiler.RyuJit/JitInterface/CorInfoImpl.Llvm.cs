@@ -631,6 +631,7 @@ namespace Internal.JitInterface
                 if (registerLlvmCallbacks(jitImports, jitExports) != 0)
                 {
                     Debug.Assert(jitExports[(int)CorJitApiId.CJAI_Count] == (void*)0x1234);
+                    s_jitHasLlvmSupport = true;
                 }
             }
         }
@@ -710,6 +711,17 @@ namespace Internal.JitInterface
             return ((delegate* unmanaged<void*, CORINFO_LLVM_METHOD_DECL_DEBUG_INFO*, CORINFO_LLVM_DEBUG_METHOD_DECL_HANDLE>)pExport)(_pNativeContext, pInfo);
         }
 
-        private static void* GetJitExport(CorJitApiId id) => s_jitExports[(int)id];
+        // NAOT-LLVM: set when the Jit registered its exports. Otherwise (e. g. a "--jitpath" to a Jit without LLVM support) they are null.
+        private static bool s_jitHasLlvmSupport;
+
+        private static void* GetJitExport(CorJitApiId id)
+        {
+            if (!s_jitHasLlvmSupport)
+            {
+                throw new InvalidOperationException("The Jit was built without LLVM support. Use the Jit that ships with the NativeAOT-LLVM compiler, not a '--jitpath' to another one.");
+            }
+
+            return s_jitExports[(int)id];
+        }
     }
 }
