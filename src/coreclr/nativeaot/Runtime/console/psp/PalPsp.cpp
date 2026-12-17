@@ -21,6 +21,12 @@ void PalConsoleAttachThread()
 {
 }
 
+// The PSP knows the stacks of its threads.
+void PalConsoleThreadStarted(size_t stackSize)
+{
+    (void)stackSize;
+}
+
 bool PalConsoleGetStackBounds(void** stackLow, void** stackHigh)
 {
     SceKernelThreadInfo info;

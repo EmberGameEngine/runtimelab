@@ -28,6 +28,36 @@ void PalConsoleAttachThread()
 {
 }
 
+// Thread-locals are emulated on the Wii: r2 is the small data base and libogc sets up no TLS block. libgcc's
+// __emutls_get_address and __cxa_thread_atexit need pthread keys, which libogc does not implement
+// (pthread_key_create returns ENOSYS), so this keeps the variables of each thread, and the destructors that
+// __cxa_thread_atexit registers, in the user field of its libogc thread. The host and other libraries must not use
+// that field.
+struct EmuTlsObject
+{
+    size_t size;
+    size_t align;
+    uintptr_t index;
+    const void* initialValue;
+};
+
+struct ThreadDestructor
+{
+    ThreadDestructor* next;
+    void (*destructor)(void*);
+    void* object;
+};
+
+struct EmuTlsBlock
+{
+    ThreadDestructor* destructors;
+    // The size of the stack that the runtime asked for when it created the thread, or 0 (see
+    // PalConsoleThreadStarted).
+    size_t stackSize;
+    uintptr_t count;
+    void* variables[];
+};
+
 // libogc's main thread runs on a stack of 128 KB that default_stacks.o defines, and this points to its top.
 // The symbol is weak so that a host can replace the stack; such a host sets _nativeaot_main_stack_size too.
 extern "C" void* __ppc_main_sp;
@@ -64,56 +94,37 @@ bool PalConsoleGetStackBounds(void** stackLow, void** stackHigh)
     uintptr_t top = initialFrame != nullptr
         ? (uintptr_t)initialFrame + 2 * sizeof(uintptr_t)
         : ALIGN_UP((uintptr_t)__builtin_frame_address(0), 1024);
+    KThread* self = KThreadGetSelf();
+    EmuTlsBlock* block = (EmuTlsBlock*)self->user;
     size_t size = DefaultThreadStackSize;
-    if (top == (uintptr_t)__ppc_main_sp)
+    if (block != nullptr && block->stackSize != 0)
+    {
+        // A thread that the runtime created: pthread_create put its stack of the size it asked for in the block
+        // with the thread's control block, ending at the initial frame.
+        size = block->stackSize;
+    }
+    else if (top == (uintptr_t)__ppc_main_sp)
     {
         size = &_nativeaot_main_stack_size != nullptr ? _nativeaot_main_stack_size : DefaultMainStackSize;
     }
     else
     {
-        // A thread created without a stack (pthread_create, LWP_CreateThread) has it in the block that libogc
-        // allocates for the thread, right after the thread's control block. A thread with a stack of its own
-        // keeps the default size. Both make the control block with malloc; the threads that libogc starts on a
-        // static one (KThreadPrepare) do not run managed code.
-        KThread* self = KThreadGetSelf();
-        uintptr_t stackLow = ALIGN_UP((uintptr_t)(self + 1), 8);
+        // The main thread and the threads of the host. A thread that the host created without a stack
+        // (pthread_create, LWP_CreateThread) has it in the block that libogc allocates for the thread, right after
+        // the thread's control block. A thread with a stack of its own keeps the default size. Both make the control
+        // block with malloc; the threads that libogc starts on a static one (KThreadPrepare) do not run managed
+        // code.
+        uintptr_t stackBase = ALIGN_UP((uintptr_t)(self + 1), 8);
         uintptr_t blockEnd = (uintptr_t)self + malloc_usable_size(self);
-        if (stackLow < top && top <= blockEnd && blockEnd - top < 16)
+        if (stackBase < top && top <= blockEnd && blockEnd - top < 16)
         {
-            size = top - stackLow;
+            size = top - stackBase;
         }
     }
     *stackHigh = (void*)top;
     *stackLow = (void*)(top - size);
     return true;
 }
-
-// Thread-locals are emulated on the Wii: r2 is the small data base and libogc sets up no TLS block. libgcc's
-// __emutls_get_address and __cxa_thread_atexit need pthread keys, which libogc does not implement
-// (pthread_key_create returns ENOSYS), so this keeps the variables of each thread, and the destructors that
-// __cxa_thread_atexit registers, in the user field of its libogc thread. The host and other libraries must not use
-// that field.
-struct EmuTlsObject
-{
-    size_t size;
-    size_t align;
-    uintptr_t index;
-    const void* initialValue;
-};
-
-struct ThreadDestructor
-{
-    ThreadDestructor* next;
-    void (*destructor)(void*);
-    void* object;
-};
-
-struct EmuTlsBlock
-{
-    ThreadDestructor* destructors;
-    uintptr_t count;
-    void* variables[];
-};
 
 static uintptr_t s_emuTlsCount;
 
@@ -142,12 +153,18 @@ static EmuTlsBlock* GetTlsBlock(uintptr_t index)
         if (oldCount == 0)
         {
             block->destructors = nullptr;
+            block->stackSize = 0;
         }
         memset(&block->variables[oldCount], 0, (count - oldCount) * sizeof(void*));
         block->count = count;
         self->user = block;
     }
     return block;
+}
+
+void PalConsoleThreadStarted(size_t stackSize)
+{
+    GetTlsBlock(0)->stackSize = stackSize;
 }
 
 extern "C" void* __emutls_get_address(EmuTlsObject* object)

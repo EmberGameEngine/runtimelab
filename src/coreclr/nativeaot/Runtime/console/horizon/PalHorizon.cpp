@@ -54,6 +54,12 @@ void PalConsoleAttachThread()
     }
 }
 
+// libctru knows the stacks of its threads.
+void PalConsoleThreadStarted(size_t stackSize)
+{
+    (void)stackSize;
+}
+
 // libctru moves the stack of the main thread to the start of its heap, and puts the stack of other threads
 // after their control block (see threadCreate).
 bool PalConsoleGetStackBounds(void** stackLow, void** stackHigh)

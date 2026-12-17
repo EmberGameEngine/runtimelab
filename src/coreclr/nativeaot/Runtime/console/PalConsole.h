@@ -17,7 +17,8 @@
 // Checks that the current thread can run managed code, when it attaches to the runtime, and fails fast if not.
 void PalConsoleAttachThread();
 
-// The bounds of the current thread's native stack.
+// The bounds of the current thread's native stack. A console that cannot ask its system for them can use the size
+// that PalConsoleThreadStarted (consolethread.h) recorded.
 bool PalConsoleGetStackBounds(void** stackLow, void** stackHigh);
 
 // Shared.

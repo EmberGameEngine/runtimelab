@@ -835,6 +835,29 @@ HANDLE PalCreateEventW(_In_opt_ LPSECURITY_ATTRIBUTES pEventAttributes, UInt32_B
 
 typedef uint32_t(__stdcall *BackgroundCallback)(_In_opt_ void* pCallbackContext);
 
+#ifdef TARGET_CONSOLE
+// NAOT-LLVM: the start routine of the threads that the runtime creates on the consoles. It tells the console the
+// stack that the thread asked for (see PalConsoleThreadStarted), and detaches the thread when the callback returns,
+// as System.Native does for the threads that it creates (see PalConsoleDetachCurrentThread).
+struct ConsoleBackgroundStart
+{
+    BackgroundCallback callback;
+    void* context;
+    size_t stackSize;
+};
+
+static void* ConsoleBackgroundThreadStart(void* argument)
+{
+    ConsoleBackgroundStart start = *(ConsoleBackgroundStart*)argument;
+    free(argument);
+
+    PalConsoleThreadStarted(start.stackSize);
+    uint32_t result = start.callback(start.context);
+    PalConsoleDetachCurrentThread();
+    return (void*)(uintptr_t)result;
+}
+#endif // TARGET_CONSOLE
+
 bool PalStartBackgroundWork(_In_ BackgroundCallback callback, _In_opt_ void* pCallbackContext, UInt32_BOOL highPriority)
 {
     // NAOT-LLVM: a threaded WASM build (WasmEnableThreads) starts threads with pthreads like other Unixes.
@@ -855,6 +878,8 @@ bool PalStartBackgroundWork(_In_ BackgroundCallback callback, _In_opt_ void* pCa
     {
         stacksize = CONSOLE_DEFAULT_STACK_SIZE;
     }
+    // Some of the consoles' pthreads only take stacks whose size is a multiple of 8 bytes.
+    stacksize = (stacksize + 15) & ~(size_t)15;
 #endif
     if (stacksize != 0)
     {
@@ -882,7 +907,25 @@ bool PalStartBackgroundWork(_In_ BackgroundCallback callback, _In_opt_ void* pCa
     ASSERT(st == 0);
 
     pthread_t threadId;
+#ifdef TARGET_CONSOLE
+    // NAOT-LLVM: see ConsoleBackgroundThreadStart.
+    ConsoleBackgroundStart* start = (ConsoleBackgroundStart*)malloc(sizeof(ConsoleBackgroundStart));
+    if (start == NULL)
+    {
+        pthread_attr_destroy(&attrs);
+        return false;
+    }
+    start->callback = callback;
+    start->context = pCallbackContext;
+    start->stackSize = stacksize;
+    st = pthread_create(&threadId, &attrs, ConsoleBackgroundThreadStart, start);
+    if (st != 0)
+    {
+        free(start);
+    }
+#else
     st = pthread_create(&threadId, &attrs, (void *(*)(void*))callback, pCallbackContext);
+#endif
 
     int st2 = pthread_attr_destroy(&attrs);
     ASSERT(st2 == 0);

@@ -23,10 +23,16 @@ static int s_failures;
 // The fake runtime: a thread is "attached" while its start routine runs, and must be detached on that same
 // thread once the routine returns.
 static _Thread_local int t_state; // 0: not started, 1: running managed code, 2: returned
+static _Thread_local size_t t_stackSize; // what PalConsoleThreadStarted was told
 static int s_detached;
 static int s_detachedOnWrongThread;
 static pthread_mutex_t s_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t s_allDetached = PTHREAD_COND_INITIALIZER;
+
+void PalConsoleThreadStarted(size_t stackSize)
+{
+    t_stackSize = stackSize;
+}
 
 void PalConsoleDetachCurrentThread(void)
 {
@@ -44,6 +50,8 @@ static void* ManagedThreadStart(void* parameter)
 {
     t_state = 1;
     CHECK(parameter == (void*)&s_detached);
+    // The default size, the given size, or the given size rounded up to a multiple of 16 bytes.
+    CHECK(t_stackSize == CONSOLE_DEFAULT_STACK_SIZE || t_stackSize == 64 * 1024 || t_stackSize == 1000016);
     t_state = 2;
     return NULL;
 }
@@ -58,11 +66,12 @@ static int64_t NowMilliseconds(void)
 // Threads that System.Native starts are detached from the runtime when they return.
 static void ThreadsAreDetachedWhenTheyReturn(void)
 {
-    const int threadCount = 300;
-    for (int i = 0; i < threadCount; i++)
+    const int threadCount = 301;
+    for (int i = 0; i < threadCount - 1; i++)
     {
         CHECK(SystemNative_CreateThread(i % 2 == 0 ? 0 : 64 * 1024, ManagedThreadStart, &s_detached));
     }
+    CHECK(SystemNative_CreateThread(1000001, ManagedThreadStart, &s_detached));
 
     struct timespec deadline;
     clock_gettime(CLOCK_REALTIME, &deadline);

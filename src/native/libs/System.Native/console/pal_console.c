@@ -345,15 +345,19 @@ typedef struct ThreadStart
 {
     void* (*StartAddress)(void*);
     void* Parameter;
+    size_t StackSize;
 } ThreadStart;
 
 // The start routine of the threads that System.Native creates. Every managed thread and every thread of the
 // thread pool starts here, and the runtime detaches it when it returns (see PalConsoleDetachCurrentThread), so
-// that the GC does not walk a thread that no longer exists.
+// that the GC does not walk a thread that no longer exists. The runtime also learns the stack that the thread asked
+// for, for the consoles that cannot ask their system for its bounds.
 static void* StartThread(void* argument)
 {
     ThreadStart start = *(ThreadStart*)argument;
     free(argument);
+
+    PalConsoleThreadStarted(start.StackSize);
 
     void* result = start.StartAddress(start.Parameter);
     PalConsoleDetachCurrentThread();
@@ -367,8 +371,11 @@ int32_t SystemNative_CreateThread(uintptr_t stackSize, void* (*startAddress)(voi
     {
         return 0;
     }
+    // Some of the consoles' pthreads only take stacks whose size is a multiple of 8 bytes.
+    stackSize = ((stackSize != 0 ? stackSize : CONSOLE_DEFAULT_STACK_SIZE) + 15) & ~(uintptr_t)15;
     start->StartAddress = startAddress;
     start->Parameter = parameter;
+    start->StackSize = stackSize;
 
     pthread_attr_t attributes;
     if (pthread_attr_init(&attributes) != 0)
@@ -378,7 +385,7 @@ int32_t SystemNative_CreateThread(uintptr_t stackSize, void* (*startAddress)(voi
     }
 
     pthread_attr_setdetachstate(&attributes, PTHREAD_CREATE_DETACHED);
-    int error = pthread_attr_setstacksize(&attributes, stackSize != 0 ? stackSize : CONSOLE_DEFAULT_STACK_SIZE);
+    int error = pthread_attr_setstacksize(&attributes, stackSize);
     pthread_t thread;
     if (error == 0)
     {

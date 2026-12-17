@@ -4,6 +4,7 @@
 #ifndef __CONSOLETHREAD_H__
 #define __CONSOLETHREAD_H__
 
+#include <stddef.h>
 #include <time.h>
 
 // Threading settings that the runtime (PalUnix.cpp) and System.Native (pal_console.c) share on the consoles.
@@ -23,6 +24,11 @@
 extern "C"
 {
 #endif
+
+// Called first on a thread that the runtime or System.Native created, with the size of the stack that it asked
+// for. A console that cannot ask its system for the bounds of a stack (PalConsoleGetStackBounds) records the size
+// here, since only the creator of the thread knows it. Implemented per console, see PalConsole.h.
+void PalConsoleThreadStarted(size_t stackSize);
 
 // Detaches the current thread from the runtime, if it was attached. The consoles do not run the destructors of
 // thread locals, which detach a thread on other Unix systems, so System.Native calls this when the start routine
