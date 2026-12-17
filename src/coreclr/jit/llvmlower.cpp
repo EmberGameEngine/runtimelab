@@ -206,6 +206,83 @@ void Llvm::MarkLoopsForGcPolls()
     }
 }
 
+//------------------------------------------------------------------------
+// InsertEntryGcPoll: Poll for a GC on entry to methods that can make more
+// than one call without looping.
+//
+// Recursion has no back edges for "MarkLoopsForGcPolls" to poll on. Most
+// methods call something, so rather than polling in all of them, only
+// methods with two or more call sites poll, on entry. A method with one call
+// site makes at most one call per invocation (a loop around the call polls
+// on its back edge), so code that runs without polling only descends into
+// callees, which the stack bounds, and returns from callees that were chains
+// of such calls themselves. A method that can make several calls, such as a
+// tree walk, can run for an unbounded time without returning, so it polls.
+//
+// Tail calls need the stack to bound them. Explicit tail calls poll before
+// the call ("lowerCall"). LLVM can turn self-recursion into a loop, so self-
+// recursive methods poll, and methods that do not poll disable its tail call
+// optimizations ("disable-tail-calls"), which would otherwise turn mutual
+// recursion into a loop after inlining, or reuse the stack frame.
+//
+// Not counted are calls that never return (they throw, and the dispatch of
+// an exception polls), helper calls (they do not recurse into managed code,
+// a class constructor runs once) and P/Invokes (which are safe points).
+// Reverse P/Invoke methods wait for a GC on entry already.
+//
+void Llvm::InsertEntryGcPoll()
+{
+    if ((JitConfig.JitGcPollLoops() == 0) || _compiler->opts.IsReversePInvoke())
+    {
+        return;
+    }
+
+    unsigned callCount = 0;
+    bool anyCalls = false;
+    bool isRecursive = false;
+    for (BasicBlock* const block : _compiler->Blocks())
+    {
+        for (Statement* const stmt : block->Statements())
+        {
+            for (GenTree* const node : stmt->TreeList())
+            {
+                if (!node->IsCall() || node->AsCall()->IsHelperCall() || node->AsCall()->IsUnmanaged())
+                {
+                    continue;
+                }
+
+                GenTreeCall* call = node->AsCall();
+                anyCalls = true;
+                if ((call->gtCallType == CT_USER_FUNC) && (call->gtCallMethHnd == m_info->compMethodHnd))
+                {
+                    isRecursive = true;
+                }
+                if (!call->IsNoReturn())
+                {
+                    callCount++;
+                }
+            }
+        }
+    }
+
+    if ((callCount < 2) && !isRecursive)
+    {
+        // Keep LLVM from removing the calls that bound this method's time without a poll.
+        m_disableTailCalls = anyCalls;
+        return;
+    }
+
+    JITDUMP("Inserting a GC poll on entry: %u call sites%s\n", callCount, isRecursive ? ", recursive" : "");
+    // A call poll in a block marked for one goes at its start. The first block has no predecessors, so no
+    // back edge leaves it and "MarkLoopsForGcPolls" has not marked it for "fgInsertGCPolls".
+    BasicBlock* block = _compiler->fgFirstBB;
+    assert(!block->HasFlag(BBF_NEEDS_GCPOLL));
+    block->SetFlags(BBF_NEEDS_GCPOLL);
+    BasicBlock* pollBlock = _compiler->fgCreateGCPoll(Compiler::GCPOLL_CALL, block);
+    assert(pollBlock == block);
+    block->RemoveFlags(BBF_NEEDS_GCPOLL);
+}
+
 void Llvm::Lower()
 {
     initializeFunclets();

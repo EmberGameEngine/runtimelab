@@ -201,6 +201,12 @@ void Llvm::annotateFunctions()
             llvmFunc->addFnAttr(llvm::Attribute::NoInline);
         }
 
+        // NAOT-LLVM: without a poll, the stack must grow with each call, see "InsertEntryGcPoll".
+        if (m_disableTailCalls)
+        {
+            llvmFunc->addFnAttr("disable-tail-calls", "true");
+        }
+
         if (_compiler->opts.jitFlags->IsSet(JitFlags::JIT_FLAG_MIN_OPT))
         {
             llvmFunc->addFnAttr(llvm::Attribute::NoInline);
