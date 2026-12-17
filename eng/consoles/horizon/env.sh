@@ -1,0 +1,18 @@
+# Environment of the Horizon (Nintendo 3DS) SDK build. Sourced by eng/consoles/build-console-sdk.sh.
+
+if [[ -z "${DEVKITPRO:-}" ]]; then
+  echo "error: set DEVKITPRO to the devkitPro installation." >&2
+  exit 1
+fi
+export DEVKITPRO DEVKITARM="${DEVKITARM:-$DEVKITPRO/devkitARM}"
+
+# The runtime and the managed libraries are built for 32-bit ARM, like linux-arm.
+CONSOLE_ARCH=arm
+MANAGED_ARCH=arm
+MANAGED_RID=linux-arm
+
+# Prepares the linked ELF for 3dsxtool; see docs/workflow/building/coreclr/nativeaot-llvm-horizon.md.
+console_post_install()
+{
+  cp "$(dirname "${BASH_SOURCE[0]}")/strip-unaligned-relocs.py" "$1/"
+}

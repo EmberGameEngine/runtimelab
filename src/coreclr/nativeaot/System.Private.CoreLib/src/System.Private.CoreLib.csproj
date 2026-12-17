@@ -600,8 +600,10 @@
   </ItemGroup>
   <ItemGroup Condition="'$(InPlaceRuntime)' == 'true'">
     <Compile Include="$(IntermediatesDir)\nativeaot\Runtime\Full\AsmOffsets.cs" Condition="'$(TargetsLlvm)' != 'true'" />
-    <!-- NAOT-LLVM: non-WASM LLVM targets. -->
-    <Compile Include="$(IntermediatesDir.Replace('\ide', ''))\nativeaot\Runtime\Llvm\AsmOffsets.cs" Condition="'$(NativeAotLlvm)' == 'true'" />
+    <!-- NAOT-LLVM: non-WASM LLVM targets. NativeAotLlvmAsmOffsets selects the AsmOffsets.cs of another runtime build,
+         so that the console SDKs do not share the offsets file of the linux build. -->
+    <Compile Include="$(IntermediatesDir.Replace('\ide', ''))\nativeaot\Runtime\Llvm\AsmOffsets.cs" Condition="'$(NativeAotLlvm)' == 'true' and '$(NativeAotLlvmAsmOffsets)' == ''" />
+    <Compile Include="$(NativeAotLlvmAsmOffsets)" Condition="'$(NativeAotLlvm)' == 'true' and '$(NativeAotLlvmAsmOffsets)' != ''" />
     <Compile Include="$(IntermediatesDir.Replace('\ide', ''))\nativeaot\Runtime\Portable\AsmOffsetsPortable.cs" Condition="'$(TargetsWasm)' == 'true'" /> <!-- its never in \ide\ -->
   </ItemGroup>
 

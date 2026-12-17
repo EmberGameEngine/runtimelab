@@ -1,0 +1,94 @@
+#!/usr/bin/env bash
+# Builds the NativeAOT-LLVM runtime for a console and lays out the SDK in
+# artifacts/bin/coreclr/<os>.<arch>.Release/aotsdk. The managed libraries are the linux ones of the console's
+# architecture, built with the offsets of the console runtime, in the artifacts of this repository or in
+# MANAGED_ARTIFACTS. The consoles take System.Security.Cryptography from the browser build of this repository
+# instead: managed hashes and RandomNumberGenerator through System.Native, where the Unix build would load OpenSSL
+# at run time.
+#
+# Each console has an eng/consoles/<os>/env.sh that this script sources. It checks and exports the console's SDK
+# environment and may set CONSOLE_ARCH (the runtime's architecture), MANAGED_ARCH and MANAGED_RID (the linux build
+# that the managed libraries come from); all three default to arm and linux-arm. It may also define
+# console_post_install, which is called with the SDK directory after the layout is complete.
+#
+# clang and the LLVM tools come from LLVM_BIN, or else from the PATH. JOBS sets the number of compile jobs.
+#
+# Usage: build-console-sdk.sh <os>
+set -euo pipefail
+
+repo="$(cd "$(dirname "$0")/../.." && pwd -P)"
+consoles="$repo/eng/consoles"
+os="${1:-}"
+if [[ -z "$os" || ! -f "$consoles/$os/env.sh" ]]; then
+  available="$(cd "$consoles" && for d in */; do [[ -f "$d/env.sh" ]] && printf '%s ' "${d%/}"; done)"
+  echo "usage: $0 <os>   (available: ${available:-none})" >&2
+  exit 1
+fi
+
+CONSOLE_ARCH=arm
+MANAGED_ARCH=
+MANAGED_RID=
+# shellcheck source=/dev/null
+source "$consoles/$os/env.sh"
+MANAGED_ARCH="${MANAGED_ARCH:-$CONSOLE_ARCH}"
+MANAGED_RID="${MANAGED_RID:-linux-$MANAGED_ARCH}"
+
+if [[ -n "${LLVM_BIN:-}" ]]; then
+  llvm_bin="$LLVM_BIN"
+elif clang="$(command -v clang)"; then
+  llvm_bin="$(dirname "$clang")"
+else
+  echo "error: clang was not found. Set LLVM_BIN to the directory of clang and the LLVM tools." >&2
+  exit 1
+fi
+if [[ -z "${JOBS:-}" ]]; then
+  JOBS="$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4)"
+fi
+# The build finds llvm-ar and the other binutils on the path.
+export PATH="$llvm_bin:$PATH" CC="$llvm_bin/clang" CXX="$llvm_bin/clang++"
+export __CMakeBinDir="$repo/artifacts/bin/coreclr/$os.$CONSOLE_ARCH.Release"
+
+obj="$repo/artifacts/obj/coreclr/$os.$CONSOLE_ARCH.Release"
+sdk="$__CMakeBinDir/aotsdk"
+managed="${MANAGED_ARTIFACTS:-$repo/artifacts}"
+offsets="$obj/nativeaot/Runtime/Llvm/AsmOffsets.cs"
+private_libs="$managed/bin/coreclr/linux.$MANAGED_ARCH.Release/aotsdk/llvm"
+framework="$managed/bin/microsoft.netcore.app.runtime.$MANAGED_RID/Release/runtimes/$MANAGED_RID/lib/net11.0"
+crypto_project="src/libraries/System.Security.Cryptography/src/System.Security.Cryptography.csproj"
+crypto="$repo/artifacts/bin/System.Security.Cryptography/Release/net11.0-browser/System.Security.Cryptography.dll"
+
+mkdir -p "$repo/artifacts/obj"
+"$repo/eng/native/version/copy_version_files.sh"
+"$repo/eng/native/gen-buildsys.sh" "$repo/src/coreclr" "$obj" "$CONSOLE_ARCH" "$os" default Release ninja -DCLR_CMAKE_BUILD_LLVM_RUNTIME=1
+ninja -C "$obj" -j "$JOBS" nativeaot
+cmake --install "$obj" --component nativeaot
+
+# The managed libraries must be built with the offsets of this runtime. NativeAotLlvmAsmOffsets points the
+# System.Private.CoreLib build at them, so that the offsets of a regular linux build are left alone.
+managed_build="-a $MANAGED_ARCH -os linux -c Release /p:NativeAotLlvm=true /p:NativeAotLlvmAsmOffsets=$offsets"
+if [[ ! -f "$private_libs/System.Private.CoreLib.dll" || "$offsets" -nt "$private_libs/System.Private.CoreLib.dll" ]]; then
+  echo "error: the managed libraries were not built with the offsets of this runtime. Build them from $repo:" >&2
+  echo "./build.sh clr.nativeaotlibs $managed_build" >&2
+  echo "./build.sh libs.sfx $managed_build" >&2
+  exit 1
+fi
+if [[ ! -f "$framework/System.Runtime.dll" ]]; then
+  echo "error: $framework has no framework assemblies. Build the libs.sfx subset first (see above)." >&2
+  exit 1
+fi
+
+if [[ ! -f "$crypto" ]]; then
+  echo "error: build the browser System.Security.Cryptography first:" >&2
+  echo "./dotnet.sh build $crypto_project -c Release -f net11.0-browser -p:TargetOS=browser -p:TargetArchitecture=wasm -p:RuntimeFlavor=CoreCLR" >&2
+  exit 1
+fi
+
+rm -rf "$sdk/llvm" "$sdk/framework"
+mkdir -p "$sdk/llvm" "$sdk/framework"
+cp "$private_libs"/*.dll "$sdk/llvm/"
+cp "$framework"/*.dll "$sdk/framework/"
+cp "$crypto" "$sdk/framework/"
+
+if declare -F console_post_install >/dev/null; then
+  console_post_install "$sdk"
+fi
