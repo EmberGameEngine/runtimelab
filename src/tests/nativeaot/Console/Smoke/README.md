@@ -1,0 +1,19 @@
+# Console smoke tests
+
+Managed tests of the parts of the runtime where the consoles differ from other systems: threads that return while the GC runs, timed `Monitor.Wait` calls and the process-wide memory barrier. They are plain C# files without a project, so that they build with the SDK of any console (see [Horizon](../../../../../docs/workflow/building/coreclr/nativeaot-llvm-horizon.md) and [PS Vita](../../../../../docs/workflow/building/coreclr/nativeaot-llvm-vita.md)).
+
+| File | What it checks |
+| --- | --- |
+| `Threads.cs` | Threads start, allocate and return, while the main thread collects the GC heap. A thread that returns must be detached, or the next GC reads a thread that is gone. |
+| `Waits.cs` | `Monitor.Wait(obj, 100)` returns after about 100 ms, and a pulse ends a longer wait early. A wrong clock for the condition makes a timed wait return at once or never. |
+| `Barrier.cs` | Stress test of the memory barrier. Two threads publish freshly initialized objects with plain stores, two threads read them back, and the main thread calls `GC.Collect` in a loop for 10 seconds. A reader fails if an object is not fully initialized, or if a slot goes back in time. It only means something on a console with several cores (the PS Vita). |
+
+## Run
+
+These tests cannot run in CI: they need a console or an emulator (Vita3K for the PS Vita). CI only builds the runtime.
+
+1. Compile the files into a native library with ILC and the SDK of the console, with the arguments of the console's document. Reference the assemblies in the SDK's `llvm/` and `framework/` directories, and turn on invariant globalization. `Program.Run` is exported as `console_smoke_run`, through `--export-unmanaged-entrypoints`.
+2. Compile the bitcode into the `managed/` directory and link it with the host as the document describes.
+3. Let the host initialize the runtime, as for any application, then call `console_smoke_run` from a thread that meets the requirements of the console (for the PS Vita, a priority number above 64). It returns the number of tests that failed, so 0 means success. Each test prints `PASS` or `FAIL` and the reason through `Console.WriteLine`, which reaches the log only where the host connects the standard streams (on the PS Vita, Vita3K shows them at the trace level).
+
+`Program.Main` runs the same tests, so that the files also build and run as a regular .NET program on a development machine. That checks the tests, not the runtime of a console.
