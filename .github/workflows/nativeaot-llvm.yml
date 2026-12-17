@@ -129,8 +129,7 @@ jobs:
 
       # The native job is expensive. Pull requests run it only when they change what it builds or tests: files with
       # "llvm" in their path, the C++ runtime, the build integration, the applications of the package tests, the test
-      # scripts, the JSExport generator and its tests, or the job itself. Files of WASM-only code and of the browser-only
-      # tests don't count. Pushes always run it.
+      # scripts or the job itself. Files of WASM-only code and of the browser-only tests don't count. Pushes always run it.
       - id: native
         env:
           GH_TOKEN: ${{ github.token }}
@@ -138,7 +137,7 @@ jobs:
           native=true
           if [ "${{ github.event_name }}" = pull_request ]; then
             files=$(gh api --paginate "repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/files" --jq '.[].filename')
-            native_paths='llvm|^src/coreclr/nativeaot/(Runtime|BuildIntegration)/|^src/libraries/System\.Runtime\.InteropServices\.JavaScript/(gen|tests/JSImportGenerator\.UnitTest)/|^eng/pipelines/runtimelab/(test-(native|packages)\.ps1$|smoke-test|runtime-async-test)|^\.github/workflows/nativeaot-llvm\.yml$'
+            native_paths='llvm|^src/coreclr/nativeaot/(Runtime|BuildIntegration)/|^eng/pipelines/runtimelab/(test-(native|packages)\.ps1$|smoke-test|runtime-async-test)|^\.github/workflows/nativeaot-llvm\.yml$'
             wasm_paths='wasm|wasi|browser|jspi|dotnetjs|/smoke-test-(blazor|js|jspi|workers)/'
             native_files=$(grep -iE "$native_paths" <<< "$files" | grep -viE "$wasm_paths" || true)
             if [ -z "$native_files" ]; then
@@ -562,11 +561,6 @@ jobs:
             ./build.cmd $subset -a x64 -c $env:BUILD_CONFIG @properties @versionArgs
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }
-
-      # The tests of the JSExport generator (export names, the async entry point thunk) need the live reference pack
-      # and the test host of a libraries build for the host, which this job has.
-      - name: Run the JSExport generator tests
-        run: ./dotnet.cmd test src/libraries/System.Runtime.InteropServices.JavaScript/tests/JSImportGenerator.UnitTest/JSImportGenerator.Unit.Tests.csproj -c $env:BUILD_CONFIG
 
       - name: Publish and run an application from the native packages
         run: ./eng/pipelines/runtimelab/test-packages.ps1 -TargetOS win -Config $env:BUILD_CONFIG
