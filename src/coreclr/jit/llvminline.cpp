@@ -3,6 +3,9 @@
 
 #include "llvm.h"
 
+#include "llvm/ADT/MapVector.h"
+#include "llvm/IR/Dominators.h"
+
 // Use the offsets checked by the target runtime's AsmOffsetsVerify.cpp. The compiler
 // process and the target may have different pointer widths.
 namespace
@@ -29,6 +32,7 @@ class RuntimeHelpers
     llvm::IRBuilder<> ir;
     Type* ptr;
     llvm::IntegerType* sizeType;
+    llvm::SmallVector<std::pair<llvm::CallBase*, Function*>, 0> threadCalls;
 
     llvm::BasicBlock* block(Function* fn, const char* name)
     {
@@ -40,25 +44,115 @@ class RuntimeHelpers
         return ir.CreateConstGEP1_64(ir.getInt8Ty(), base, bytes);
     }
 
+    // The current thread, passed by "passThread" as the last argument of the helper being emitted.
     Value* thread()
     {
+        Function* fn = ir.GetInsertBlock()->getParent();
+        return fn->getArg(fn->arg_size() - 1);
+    }
+
+    Function* redirect(Function* helper, bool takesThread = false)
+    {
+        FunctionType* type = helper->getFunctionType();
+        if (takesThread)
+        {
+            llvm::SmallVector<Type*, 4> params(type->params());
+            params.push_back(ptr);
+            type = FunctionType::get(type->getReturnType(), params, false);
+        }
+        Function* fn = Function::Create(type, Function::InternalLinkage, helper->getName() + ".inline", &module);
+        fn->addFnAttr(llvm::Attribute::AlwaysInline);
+        auto isCall = [helper](llvm::Use& use) {
+            auto* call = llvm::dyn_cast<llvm::CallBase>(use.getUser());
+            return (call != nullptr) && call->isCallee(&use) && (call->getCalledFunction() == helper);
+        };
+        if (takesThread)
+        {
+            for (llvm::Use& use : helper->uses())
+            {
+                if (isCall(use))
+                {
+                    threadCalls.push_back({llvm::cast<llvm::CallBase>(use.getUser()), fn});
+                }
+            }
+        }
+        else
+        {
+            helper->replaceUsesWithIf(fn, isCall);
+        }
+        ir.SetInsertPoint(block(fn, "entry"));
+        return fn;
+    }
+
+    // A backend materializes a thread-local address in every block that names the variable, which with
+    // "-mtp=soft" is a call to __aeabi_read_tp each time. Compute it once per caller instead, in the nearest
+    // block that dominates all of the caller's helper calls: a method that allocates only on a rare path
+    // does not pay on its common one, and LLVM still hoists it out of a loop.
+    void passThread()
+    {
+        if (threadCalls.empty())
+        {
+            return;
+        }
         auto* storage = llvm::cast<llvm::GlobalVariable>(
             module.getOrInsertGlobal("tls_CurrentThread", llvm::ArrayType::get(ir.getInt8Ty(), 0)));
         storage->setThreadLocal(true);
-        return storage;
-    }
 
-    Function* redirect(Function* helper)
-    {
-        Function* fn = Function::Create(helper->getFunctionType(), Function::InternalLinkage,
-                                        helper->getName() + ".inline", &module);
-        fn->addFnAttr(llvm::Attribute::AlwaysInline);
-        helper->replaceUsesWithIf(fn, [helper](llvm::Use& use) {
-            auto* call = llvm::dyn_cast<llvm::CallBase>(use.getUser());
-            return (call != nullptr) && call->isCallee(&use) && (call->getCalledFunction() == helper);
-        });
-        ir.SetInsertPoint(block(fn, "entry"));
-        return fn;
+        llvm::MapVector<Function*, llvm::SmallVector<std::pair<llvm::CallBase*, Function*>, 4>> callers;
+        for (auto& threadCall : threadCalls)
+        {
+            callers[threadCall.first->getFunction()].push_back(threadCall);
+        }
+        for (auto& [caller, calls] : callers)
+        {
+            llvm::DominatorTree dominators(*caller);
+            llvm::BasicBlock* home = nullptr;
+            for (auto& [call, fn] : calls)
+            {
+                llvm::BasicBlock* site = call->getParent();
+                if (dominators.isReachableFromEntry(site))
+                {
+                    home = (home == nullptr) ? site : dominators.findNearestCommonDominator(home, site);
+                }
+            }
+            if (home == nullptr)
+            {
+                home = &caller->getEntryBlock();
+            }
+            // An EH pad must start its block, and a value defined in a funclet cannot be used outside it.
+            while (home->isEHPad())
+            {
+                home = dominators.getNode(home)->getIDom()->getBlock();
+            }
+            ir.SetInsertPoint(home, home->getFirstInsertionPt());
+            Value* currentThread = ir.CreateThreadLocalAddress(storage);
+
+            for (auto& [call, fn] : calls)
+            {
+                llvm::SmallVector<Value*, 4> args(call->args());
+                args.push_back(currentThread);
+                llvm::SmallVector<llvm::OperandBundleDef, 1> bundles;
+                call->getOperandBundlesAsDefs(bundles);
+                llvm::CallBase* replacement;
+                if (auto* invoke = llvm::dyn_cast<llvm::InvokeInst>(call))
+                {
+                    replacement = llvm::InvokeInst::Create(fn, invoke->getNormalDest(), invoke->getUnwindDest(), args,
+                                                           bundles, "", call->getIterator());
+                }
+                else
+                {
+                    auto* plainCall = llvm::CallInst::Create(fn, args, bundles, "", call->getIterator());
+                    plainCall->setTailCallKind(llvm::cast<llvm::CallInst>(call)->getTailCallKind());
+                    replacement = plainCall;
+                }
+                replacement->setCallingConv(call->getCallingConv());
+                replacement->setAttributes(call->getAttributes());
+                replacement->copyMetadata(*call);
+                replacement->takeName(call);
+                call->replaceAllUsesWith(replacement);
+                call->eraseFromParent();
+            }
+        }
     }
 
     // Fuse resolution and the following indirect call only when the two calls
@@ -169,7 +263,7 @@ class RuntimeHelpers
         {
             return;
         }
-        Function* fn = redirect(helper);
+        Function* fn = redirect(helper, /* takesThread */ true);
         Value* frame = fn->getArg(0);
         Value* value = returning ? llvm::Constant::getNullValue(ptr) : frame;
         ir.CreateStore(value, offset(thread(), Thread_m_pTransitionFrame), true);
@@ -200,7 +294,7 @@ class RuntimeHelpers
         {
             return;
         }
-        Function* fn = redirect(helper);
+        Function* fn = redirect(helper, /* takesThread */ true);
         Value* mt = fn->getArg(1);
         auto* slow = block(fn, "slow");
         auto* fast = block(fn, "fast");
@@ -236,9 +330,9 @@ class RuntimeHelpers
 
         ir.SetInsertPoint(slow);
         llvm::SmallVector<Value*, 3> args;
-        for (auto& arg : fn->args())
+        for (auto& arg : helper->args())
         {
-            args.push_back(&arg);
+            args.push_back(fn->getArg(arg.getArgNo()));
         }
         ir.CreateRet(ir.CreateCall(helper, args));
     }
@@ -336,6 +430,7 @@ public:
         allocation("RhpNewArrayFast", true);
         allocation("RhpNewPtrArrayFast", true);
         allocation("RhNewString", true);
+        passThread();
     }
 };
 }
