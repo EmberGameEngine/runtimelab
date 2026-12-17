@@ -10759,7 +10759,7 @@ GenTree* Compiler::fgOptimizeMultiply(GenTreeOp* mul)
 {
     assert(mul->OperIs(GT_MUL));
 
-#ifdef TARGET_WASM
+#if defined(TARGET_WASM) && !defined(TARGET_LLVM64) // NAOT-LLVM: native ints are 64-bit in the 64-bit LLVM Jit.
     // TODO-WASM: code below doesn't support a 32 bit target with 64 bit integer ops.
     // For example, for wasm32 op2->IsCnsIntOrI() will return false for long constants,
     // since both "int" and "I" are int32.
