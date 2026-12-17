@@ -9952,6 +9952,7 @@ public:
 public:
 #ifdef TARGET_LLVM
     Llvm* m_llvm;
+    void compCompileLlvm();
 #endif // TARGET_LLVM
 
 #ifndef TARGET_LLVM

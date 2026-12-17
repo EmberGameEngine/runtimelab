@@ -2,6 +2,7 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 #include "llvm.h"
+#include "phase.h"
 
 // TODO-LLVM-Upstream: figure out how to fix these warnings in LLVM headers.
 #pragma warning(push)
@@ -1250,4 +1251,57 @@ extern "C" DLLEXPORT int registerLlvmCallbacks(void** jitImports, void** jitExpo
     }
 
     return 1;
+}
+
+//------------------------------------------------------------------------
+// compCompileLlvm: Run the LLVM backend, which replaces the phases of the
+// other targets after rationalization.
+//
+void Compiler::compCompileLlvm()
+{
+    assert(m_llvm != nullptr);
+    if (compIsAsync())
+    {
+        // The async transformation is target-independent; it must run before lowering so that the state it
+        // saves and restores is still expressed in terms of locals, not shadow stack slots.
+        DoPhase(this, PHASE_ASYNC, &Compiler::TransformAsync);
+
+        if (m_llvm->NeedsSingleEntryTryRegions())
+        {
+            // Resumption enters the try regions enclosing a suspension point from the side.
+            DoPhase(this, PHASE_WASM_REPAIR_TRY_ENTRIES, &Compiler::fgWasmRepairTryEntries);
+        }
+    }
+
+    DoPhase(this, PHASE_LOWER_LLVM, [this]() {
+        m_llvm->Lower();
+    });
+
+    if (opts.OptimizationEnabled())
+    {
+        DoPhase(this, PHASE_DFS_BLOCKS3, &Compiler::fgDfsBlocksAndRemove);
+        DoPhase(this, PHASE_COMPUTE_DOMINATORS, &Compiler::fgComputeDominators);
+
+        DoPhase(this, PHASE_BUILD_SSA, [this]() {
+            lvaComputeRefCounts(/* isRecompute */ true, /* setSlotNumbers */ false);
+            fgSsaBuild();
+        });
+    }
+
+    DoPhase(this, PHASE_ADD_VIRTUAL_UNWIND_FRAME, [this]() {
+        return m_llvm->AddVirtualUnwindFrame();
+    });
+
+    DoPhase(this, PHASE_ALLOCATE_SHADOW_STACK, [this]() {
+        m_llvm->Allocate();
+    });
+
+    // The common phase checks and dumps are no longer relevant past this point.
+    //
+    activePhaseChecks = PhaseChecks::CHECK_NONE;
+    activePhaseDumps  = PhaseDumps::DUMP_NONE;
+
+    DoPhase(this, PHASE_BUILD_LLVM, [this]() {
+        m_llvm->Compile();
+    });
 }
