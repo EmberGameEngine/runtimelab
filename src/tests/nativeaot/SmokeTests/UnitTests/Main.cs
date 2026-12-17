@@ -21,7 +21,7 @@ success &= RunTest(MiscTests.Run);
 // NAOT-LLVM: Exercise lowering of scalar intrinsics and memory accesses in the native smoke suite.
 success &= RunTest(LlvmCodegenTests.Run);
 
-return success ? 0 : 1;
+return success ? 100 : 1;
 
 static bool RunTest(Func<int> t, [CallerArgumentExpression(nameof(t))] string name = null)
 {
