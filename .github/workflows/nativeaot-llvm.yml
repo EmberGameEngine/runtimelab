@@ -1059,10 +1059,13 @@ jobs:
         shell: pwsh
         run: ./eng/pipelines/runtimelab/run-gc-tests.ps1 -Label heapverify -Environment DOTNET_HeapVerify=1 -FailOnError -Exclude '*/FinalizeTimeout/*','*/ReliabilityFramework/*'
 
+      # TODO-LLVM: excludes GetGCMemoryInfo, which opts out of GC stress with SkipOnCoreClr(AnyGCStress); remove once
+      # the test wrapper can tell LLVM JIT GC stress apart and apply that opt-out itself. See issue #435.
+      # The test asserts that no other GC runs between two GC.GetGCMemoryInfo calls, and the stress GCs can.
       - name: Run the GC tests, with GC stress and heap verification
         if: matrix.label == 'stress'
         shell: pwsh
-        run: ./eng/pipelines/runtimelab/run-gc-tests.ps1 -Label stress -Environment DOTNET_HeapVerify=1 -FailOnError -Exclude '*/FinalizeTimeout/*','*/ReliabilityFramework/*'
+        run: ./eng/pipelines/runtimelab/run-gc-tests.ps1 -Label stress -Environment DOTNET_HeapVerify=1 -FailOnError -Exclude '*/FinalizeTimeout/*','*/ReliabilityFramework/*','*/GetGCMemoryInfo/*'
 
       - name: Upload the logs
         if: always()
@@ -1158,10 +1161,13 @@ jobs:
         shell: pwsh
         run: ./eng/pipelines/runtimelab/run-gc-tests.ps1 -Target browser -Label heapverify -Environment DOTNET_HeapVerify=1 -FailOnError -Exclude '*/FinalizeTimeout/*','*/ReliabilityFramework/*'
 
+      # TODO-LLVM: excludes GetGCMemoryInfo, which opts out of GC stress with SkipOnCoreClr(AnyGCStress); remove once
+      # the test wrapper can tell LLVM JIT GC stress apart and apply that opt-out itself. See issue #435.
+      # The test asserts that no other GC runs between two GC.GetGCMemoryInfo calls, and the stress GCs can.
       - name: Run the GC tests, with GC stress and heap verification
         if: matrix.label == 'stress'
         shell: pwsh
-        run: ./eng/pipelines/runtimelab/run-gc-tests.ps1 -Target browser -Label stress -Environment DOTNET_HeapVerify=1 -FailOnError -Exclude '*/FinalizeTimeout/*','*/ReliabilityFramework/*'
+        run: ./eng/pipelines/runtimelab/run-gc-tests.ps1 -Target browser -Label stress -Environment DOTNET_HeapVerify=1 -FailOnError -Exclude '*/FinalizeTimeout/*','*/ReliabilityFramework/*','*/GetGCMemoryInfo/*'
 
       - name: Upload the logs
         if: always()
