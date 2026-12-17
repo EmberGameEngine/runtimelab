@@ -3983,7 +3983,7 @@ GenTree* Compiler::impImportStaticReadOnlyField(CORINFO_FIELD_HANDLE field, CORI
         assert(bufferSize >= genTypeSize(fieldType));
         if (info.compCompHnd->getStaticFieldContent(field, buffer, genTypeSize(fieldType)))
         {
-            gtTargetToHostOrder(fieldType, buffer);
+            gtTargetToHostOrder(fieldType, buffer); // NAOT-LLVM: the buffer holds target memory.
             GenTree* cnsValue = gtNewGenericCon(fieldType, buffer);
             if (cnsValue != nullptr)
             {
@@ -4107,7 +4107,7 @@ GenTree* Compiler::impImportStaticReadOnlyField(CORINFO_FIELD_HANDLE field, CORI
         unsigned structTempNum = lvaGrabTemp(true DEBUGARG("folding static readonly field struct"));
         lvaSetStruct(structTempNum, fieldClsHnd, false);
 
-        gtTargetToHostOrder(fieldVarType, buffer);
+        gtTargetToHostOrder(fieldVarType, buffer); // NAOT-LLVM: the buffer holds target memory.
         GenTree* constValTree = gtNewGenericCon(fieldVarType, buffer);
         assert(constValTree != nullptr);
 
@@ -9786,7 +9786,7 @@ void Compiler::impImportBlockCode(BasicBlock* block)
                         lclTyp = genActualType(lclTyp);
 #if BIGENDIAN
                         op1 = gtNewIconNode(0, lclTyp);
-#elif defined(TARGET_LLVM)
+#elif defined(TARGET_LLVM) // NAOT-LLVM: the byte order of the target is a Jit option.
                         op1 = gtNewIconNode(JitConfig.JitBigEndian() != 0 ? 0 : 1, lclTyp);
 #else
                         op1 = gtNewIconNode(1, lclTyp);

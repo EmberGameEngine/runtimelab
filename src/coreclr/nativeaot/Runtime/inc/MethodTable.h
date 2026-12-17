@@ -269,7 +269,7 @@ public:
 
     uint16_t RawGetComponentSize()
     {
-        // The low half of m_uFlags, which is not at offset 0 on a big-endian target.
+        // NAOT-LLVM: the low half of m_uFlags, which is not at offset 0 on a big-endian target.
         return (uint16_t)m_uFlags;
     }
 

@@ -154,16 +154,6 @@ namespace ILCompiler
             }
         }
 
-        /// <summary>
-        /// Gets the static data of an RVA mapped field that initializes an array or a span of elements of the given size.
-        /// </summary>
-        public ISymbolNode GetFieldRvaData(FieldDesc field, int elementSize)
-        {
-            if (field.GetTypicalFieldDefinition() is EcmaField ecmaField)
-                return NodeFactory.FieldRvaData(ecmaField, elementSize);
-            return GetFieldRvaData(field);
-        }
-
         public bool HasLazyStaticConstructor(TypeDesc type)
         {
             return NodeFactory.PreinitializationManager.HasLazyStaticConstructor(type);

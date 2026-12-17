@@ -10391,32 +10391,6 @@ GenTree* Compiler::gtNewOneConNode(var_types type, var_types simdBaseType /* = T
 }
 
 //------------------------------------------------------------------------
-// gtTargetToHostOrder:
-//   Convert a scalar read from target memory to host byte order, in place.
-//
-// Parameters:
-//   type  - The type of the value
-//   value - Pointer to the value
-//
-// Notes:
-//   NAOT-LLVM: getStaticFieldContent and getObjectContent return the target's
-//   memory, so on a big-endian target the bytes of a number are reversed for the
-//   host. Object handles are host values and vectors stay byte images.
-//
-void Compiler::gtTargetToHostOrder(var_types type, uint8_t* value)
-{
-#ifdef TARGET_LLVM
-    if ((JitConfig.JitBigEndian() != 0) && varTypeIsArithmetic(type))
-    {
-        for (unsigned i = 0, j = genTypeSize(type) - 1; i < j; i++, j--)
-        {
-            std::swap(value[i], value[j]);
-        }
-    }
-#endif // TARGET_LLVM
-}
-
-//------------------------------------------------------------------------
 // gtNewGenericCon:
 //   Create an IR node representing a constant value of any type.
 //

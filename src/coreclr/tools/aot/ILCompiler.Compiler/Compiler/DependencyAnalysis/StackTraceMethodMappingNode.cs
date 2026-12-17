@@ -93,7 +93,7 @@ namespace ILCompiler.DependencyAnalysis
                 {
                     currentOwningType = entry.OwningTypeHandle;
                     command |= StackTraceDataCommand.UpdateOwningType;
-                    // Read by NativePrimitiveDecoder.ReadUInt32.
+                    // NAOT-LLVM: read by NativePrimitiveDecoder.ReadUInt32, which is little-endian on every target.
                     objData.EmitLittleEndianUInt((uint)currentOwningType);
                 }
 

@@ -1029,10 +1029,10 @@ CorInfoArrayIntrinsic interceptor_ICJI::getArrayIntrinsicID(CORINFO_METHOD_HANDL
 }
 
 // Get static field data for an array
-void* interceptor_ICJI::getArrayInitializationData(CORINFO_FIELD_HANDLE field, uint32_t size, uint32_t elementSize)
+void* interceptor_ICJI::getArrayInitializationData(CORINFO_FIELD_HANDLE field, uint32_t size)
 {
     mc->cr->AddCall("getArrayInitializationData");
-    void* temp = original_ICorJitInfo->getArrayInitializationData(field, size, elementSize);
+    void* temp = original_ICorJitInfo->getArrayInitializationData(field, size);
     mc->recGetArrayInitializationData(field, size, temp);
     return temp;
 }

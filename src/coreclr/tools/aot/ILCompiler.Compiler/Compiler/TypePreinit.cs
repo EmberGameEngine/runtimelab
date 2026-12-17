@@ -33,11 +33,27 @@ namespace ILCompiler
     // are fine to reuse the original byte array. Whenever storing a value into a location, we need to assign
     // a new value to the existing Value instance to keep byrefs working.
     //
-    // The bytes are in the byte order of the target, so that the interpreter sees memory as the target would
-    // (s_bigEndian; one compilation targets one byte order, set in ScanType).
+    // NAOT-LLVM: the bytes are in the byte order of the target, so that the interpreter sees memory as the target
+    // would (see ByteOrderScope).
     public class TypePreinit
     {
-        private static bool s_bigEndian;
+        // NAOT-LLVM: ValueTypeValue's conversions have no type at hand, so ScanType sets the byte order of the scanned
+        // type's context for the thread that interprets it. Other compilations on other threads are not affected.
+        [ThreadStatic]
+        private static bool t_bigEndian;
+
+        private readonly ref struct ByteOrderScope
+        {
+            private readonly bool _previous;
+
+            public ByteOrderScope(TargetDetails target)
+            {
+                _previous = t_bigEndian;
+                t_bigEndian = !target.IsLittleEndian;
+            }
+
+            public void Dispose() => t_bigEndian = _previous;
+        }
 
         private readonly MetadataType _type;
         private readonly CompilationModuleGroup _compilationGroup;
@@ -93,7 +109,7 @@ namespace ILCompiler
             if (!policy.CanPreinitialize(type))
                 return new PreinitializationInfo(type, "Disallowed by policy");
 
-            s_bigEndian = !type.Context.Target.IsLittleEndian;
+            using var byteOrder = new ByteOrderScope(type.Context.Target); // NAOT-LLVM
 
             TypePreinit preinit = null;
 
@@ -1912,10 +1928,11 @@ namespace ILCompiler
             }
         }
 
-        // Converts elements between little-endian (IL data, the host) and the order of the target. The swap is its own inverse.
-        private static byte[] SwapIfBigEndian(byte[] data, int elementSize)
+        // NAOT-LLVM: converts elements between little-endian (IL data, the host) and the order of the target. The swap is
+        // its own inverse.
+        private static byte[] SwapIfBigEndian(byte[] data, int elementSize, bool bigEndian)
         {
-            if (!s_bigEndian || elementSize == 1)
+            if (!bigEndian || elementSize == 1)
                 return data;
 
             byte[] result = (byte[])data.Clone();
@@ -1940,7 +1957,7 @@ namespace ILCompiler
                         && fieldHandle.Field is Internal.TypeSystem.Ecma.EcmaField ecmaField)
                     {
                         byte[] rvaData = Internal.TypeSystem.Ecma.EcmaFieldExtensions.GetFieldRvaData(ecmaField);
-                        return array.TryInitialize(SwapIfBigEndian(rvaData, ((ArrayType)array.Type).ElementType.GetElementSize().AsInt));
+                        return array.TryInitialize(SwapIfBigEndian(rvaData, ((ArrayType)array.Type).ElementType.GetElementSize().AsInt, !_type.Context.Target.IsLittleEndian)); // NAOT-LLVM
                     }
                     return false;
                 case "CreateSpan":
@@ -1957,7 +1974,7 @@ namespace ILCompiler
                         byte[] rvaData = Internal.TypeSystem.Ecma.EcmaFieldExtensions.GetFieldRvaData(createSpanEcmaField);
                         if (rvaData.Length % elementSize != 0)
                             return false;
-                        rvaData = SwapIfBigEndian(rvaData, elementSize);
+                        rvaData = SwapIfBigEndian(rvaData, elementSize, !_type.Context.Target.IsLittleEndian); // NAOT-LLVM
                         retVal = new SpanValue(elementType, rvaData, 0, rvaData.Length);
                         return true;
                     }
@@ -2446,15 +2463,17 @@ namespace ILCompiler
             }
 
             public override sbyte AsSByte() => (sbyte)AsExactByteCount(1)[0];
-            public override short AsInt16() => s_bigEndian ? BinaryPrimitives.ReadInt16BigEndian(AsExactByteCount(2)) : BinaryPrimitives.ReadInt16LittleEndian(AsExactByteCount(2));
-            public override int AsInt32() => s_bigEndian ? BinaryPrimitives.ReadInt32BigEndian(AsExactByteCount(4)) : BinaryPrimitives.ReadInt32LittleEndian(AsExactByteCount(4));
-            public override long AsInt64() => s_bigEndian ? BinaryPrimitives.ReadInt64BigEndian(AsExactByteCount(8)) : BinaryPrimitives.ReadInt64LittleEndian(AsExactByteCount(8));
+            // NAOT-LLVM: numbers are stored in the byte order of the target (t_bigEndian).
+            public override short AsInt16() => t_bigEndian ? BinaryPrimitives.ReadInt16BigEndian(AsExactByteCount(2)) : BinaryPrimitives.ReadInt16LittleEndian(AsExactByteCount(2));
+            public override int AsInt32() => t_bigEndian ? BinaryPrimitives.ReadInt32BigEndian(AsExactByteCount(4)) : BinaryPrimitives.ReadInt32LittleEndian(AsExactByteCount(4));
+            public override long AsInt64() => t_bigEndian ? BinaryPrimitives.ReadInt64BigEndian(AsExactByteCount(8)) : BinaryPrimitives.ReadInt64LittleEndian(AsExactByteCount(8));
             public override float AsSingle() => BitConverter.Int32BitsToSingle(AsInt32());
             public override double AsDouble() => BitConverter.Int64BitsToDouble(AsInt64());
             public static ValueTypeValue FromSByte(sbyte value) => new ValueTypeValue(new byte[1] { (byte)value });
-            public static ValueTypeValue FromInt16(short value) => new ValueTypeValue(SwapIfBigEndian(BitConverter.GetBytes(value), sizeof(short)));
-            public static ValueTypeValue FromInt32(int value) => new ValueTypeValue(SwapIfBigEndian(BitConverter.GetBytes(value), sizeof(int)));
-            public static ValueTypeValue FromInt64(long value) => new ValueTypeValue(SwapIfBigEndian(BitConverter.GetBytes(value), sizeof(long)));
+            // NAOT-LLVM: numbers are stored in the byte order of the target (t_bigEndian).
+            public static ValueTypeValue FromInt16(short value) => new ValueTypeValue(SwapIfBigEndian(BitConverter.GetBytes(value), sizeof(short), t_bigEndian));
+            public static ValueTypeValue FromInt32(int value) => new ValueTypeValue(SwapIfBigEndian(BitConverter.GetBytes(value), sizeof(int), t_bigEndian));
+            public static ValueTypeValue FromInt64(long value) => new ValueTypeValue(SwapIfBigEndian(BitConverter.GetBytes(value), sizeof(long), t_bigEndian));
             public static ValueTypeValue FromSingle(float value) => FromInt32(BitConverter.SingleToInt32Bits(value));
             public static ValueTypeValue FromDouble(double value) => FromInt64(BitConverter.DoubleToInt64Bits(value));
         }
@@ -3510,7 +3529,7 @@ namespace ILCompiler
                     int startOffset = firstCharField.Offset.AsInt;
                     int length = _value.Length - startOffset - sizeof(char) /* terminating null */;
                     return new string(MemoryMarshal.Cast<byte, char>(
-                        SwapIfBigEndian(((ReadOnlySpan<byte>)_value).Slice(startOffset, length).ToArray(), sizeof(char))));
+                        SwapIfBigEndian(((ReadOnlySpan<byte>)_value).Slice(startOffset, length).ToArray(), sizeof(char), !Type.Context.Target.IsLittleEndian))); // NAOT-LLVM
                 }
             }
             public StringInstance(TypeDesc stringType, string value)
@@ -3539,7 +3558,7 @@ namespace ILCompiler
                     && firstCharField.Offset.AsInt == pointerSize + sizeof(int) /* length */);
 
                 value.CopyTo(MemoryMarshal.Cast<byte, char>(((Span<byte>)bytes).Slice(firstCharField.Offset.AsInt)));
-                if (s_bigEndian)
+                if (!stringType.Context.Target.IsLittleEndian) // NAOT-LLVM: the characters in the order of the target.
                 {
                     for (int i = firstCharField.Offset.AsInt; i + sizeof(char) <= bytes.Length; i += sizeof(char))
                         Array.Reverse(bytes, i, sizeof(char));

@@ -2489,6 +2489,7 @@ namespace Internal.JitInterface
                 if (valueOffset >= strDataOffset && (long)frozenStr.Data.Length * 2 >= (valueOffset - strDataOffset) + bufferSize)
                 {
                     int offset = valueOffset - strDataOffset;
+                    // NAOT-LLVM: copy the characters in the byte order of the target.
                     if (_compilation.TypeSystemContext.Target.IsLittleEndian)
                     {
                         fixed (char* pStr = frozenStr.Data)
@@ -2499,7 +2500,7 @@ namespace Internal.JitInterface
                     }
                     else
                     {
-                        // The content is the target's memory: FrozenStringNode writes the characters in its byte order.
+                        // NAOT-LLVM: the content is the target's memory: FrozenStringNode writes the characters in its byte order.
                         for (int i = 0; i < bufferSize; i++)
                             buffer[i] = (byte)(frozenStr.Data[(offset + i) / 2] >> (((offset + i) % 2 == 0) ? 8 : 0));
                     }

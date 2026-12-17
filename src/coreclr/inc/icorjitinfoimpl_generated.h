@@ -376,8 +376,7 @@ CorInfoArrayIntrinsic getArrayIntrinsicID(
 
 void* getArrayInitializationData(
           CORINFO_FIELD_HANDLE field,
-          uint32_t size,
-          uint32_t elementSize) override;
+          uint32_t size) override;
 
 CorInfoIsAccessAllowedResult canAccessClass(
           CORINFO_RESOLVED_TOKEN* pResolvedToken,

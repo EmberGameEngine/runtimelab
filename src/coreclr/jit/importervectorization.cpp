@@ -402,7 +402,7 @@ GenTree* Compiler::impUtf16StringComparison(StringComparisonKind kind, CORINFO_S
     const int  argsCount = sig->numArgs + (isStatic ? 0 : 1);
 
 #ifdef TARGET_LLVM
-    // The unrolled compares build their constants from host-order characters.
+    // NAOT-LLVM: the unrolled compares build their constants from host-order characters.
     if (JitConfig.JitBigEndian() != 0)
     {
         JITDUMP("impUtf16StringComparison: big-endian target - bail out.\n")
@@ -576,7 +576,7 @@ GenTree* Compiler::impUtf16SpanComparison(StringComparisonKind kind, CORINFO_SIG
     const int  argsCount = sig->numArgs + (isStatic ? 0 : 1);
 
 #ifdef TARGET_LLVM
-    // The unrolled compares build their constants from host-order characters.
+    // NAOT-LLVM: the unrolled compares build their constants from host-order characters.
     if (JitConfig.JitBigEndian() != 0)
     {
         JITDUMP("impUtf16SpanComparison: big-endian target - bail out.\n")

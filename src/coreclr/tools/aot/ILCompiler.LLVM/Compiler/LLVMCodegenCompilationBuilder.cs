@@ -139,11 +139,24 @@ namespace ILCompiler
                 return;
             }
 
-            string layout = CorInfoImpl.JitGetDataLayout(Target, _defaultTriple);
+            ValidateDataLayout(target, CorInfoImpl.JitGetDataLayout(Target, _defaultTriple));
+        }
+
+        // Checks the data layout that LLVM reports for "Target" against the options and the ILC target.
+        internal void ValidateDataLayout(TargetDetails target, string layout)
+        {
             if (DataLayout != null && DataLayout != layout)
                 throw new ArgumentException($"Incompatible DataLayout for LLVM target '{Target}'. Expected '{layout}'.");
+            // ILC lays out data in the byte order of its target, so LLVM must compile for the same order. This rejects
+            // Windows with "armeb" (Windows ARM is little-endian only) and a "Target" option of the other byte order.
+            if (IsBigEndianDataLayout(layout) == target.IsLittleEndian)
+                throw new ArgumentException($"LLVM target '{Target}' does not match the byte order of the ILC target " +
+                    $"({(target.IsLittleEndian ? "little" : "big")}-endian).");
             DataLayout = layout;
         }
+
+        // The "E" specification selects big-endian; without it, a data layout is little-endian.
+        internal static bool IsBigEndianDataLayout(string layout) => layout.Split('-').Contains("E");
 
         internal void SetOptions(IEnumerable<KeyValuePair<string, string>> options)
         {

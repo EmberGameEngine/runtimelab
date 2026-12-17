@@ -3402,7 +3402,14 @@ public:
 
     GenTree* gtNewGenericCon(var_types type, uint8_t* cnsVal);
 
+#ifdef TARGET_LLVM
+    // NAOT-LLVM: constants read from target memory are in the target's byte order (see llvm.cpp).
     static void gtTargetToHostOrder(var_types type, uint8_t* value);
+#else
+    static void gtTargetToHostOrder(var_types type, uint8_t* value)
+    {
+    }
+#endif // TARGET_LLVM
 
     GenTree* gtNewConWithPattern(var_types type, uint8_t pattern);
 

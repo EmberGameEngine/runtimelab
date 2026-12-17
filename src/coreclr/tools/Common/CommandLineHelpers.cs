@@ -115,7 +115,7 @@ namespace System.CommandLine
                 {
                     "x86" => TargetArchitecture.X86,
                     "x64" => TargetArchitecture.X64,
-                    "arm" or "armel" or "armeb" => TargetArchitecture.ARM,
+                    "arm" or "armel" or "armeb" => TargetArchitecture.ARM, // NAOT-LLVM: armeb, see IsBigEndianArchitecture
                     "arm64" => TargetArchitecture.ARM64,
                     "wasm" => TargetArchitecture.Wasm32,
                     "loongarch64" => TargetArchitecture.LoongArch64,

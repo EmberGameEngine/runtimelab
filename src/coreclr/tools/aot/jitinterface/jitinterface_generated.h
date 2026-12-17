@@ -102,7 +102,7 @@ struct JitInterfaceCallbacks
     bool (* isSDArray)(void * thisHandle, CorInfoExceptionClass** ppException, CORINFO_CLASS_HANDLE cls);
     unsigned (* getArrayRank)(void * thisHandle, CorInfoExceptionClass** ppException, CORINFO_CLASS_HANDLE cls);
     CorInfoArrayIntrinsic (* getArrayIntrinsicID)(void * thisHandle, CorInfoExceptionClass** ppException, CORINFO_METHOD_HANDLE ftn);
-    void* (* getArrayInitializationData)(void * thisHandle, CorInfoExceptionClass** ppException, CORINFO_FIELD_HANDLE field, uint32_t size, uint32_t elementSize);
+    void* (* getArrayInitializationData)(void * thisHandle, CorInfoExceptionClass** ppException, CORINFO_FIELD_HANDLE field, uint32_t size);
     CorInfoIsAccessAllowedResult (* canAccessClass)(void * thisHandle, CorInfoExceptionClass** ppException, CORINFO_RESOLVED_TOKEN* pResolvedToken, CORINFO_METHOD_HANDLE callerHandle, CORINFO_HELPER_DESC* pAccessHelper);
     size_t (* printFieldName)(void * thisHandle, CorInfoExceptionClass** ppException, CORINFO_FIELD_HANDLE field, char* buffer, size_t bufferSize, size_t* pRequiredBufferSize);
     CORINFO_CLASS_HANDLE (* getFieldClass)(void * thisHandle, CorInfoExceptionClass** ppException, CORINFO_FIELD_HANDLE field);
@@ -1094,11 +1094,10 @@ public:
 
     virtual void* getArrayInitializationData(
           CORINFO_FIELD_HANDLE field,
-          uint32_t size,
-          uint32_t elementSize)
+          uint32_t size)
 {
     CorInfoExceptionClass* pException = nullptr;
-    void* temp = _callbacks->getArrayInitializationData(_thisHandle, &pException, field, size, elementSize);
+    void* temp = _callbacks->getArrayInitializationData(_thisHandle, &pException, field, size);
     if (pException != nullptr) throw pException;
     return temp;
 }

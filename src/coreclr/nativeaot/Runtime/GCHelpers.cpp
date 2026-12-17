@@ -149,6 +149,7 @@ bool InitializeGC()
 
 void MethodTable::InitializeAsGcFreeType()
 {
+    // NAOT-LLVM: the component size (1) is the low half of m_uFlags, in either byte order.
     m_uFlags = ParameterizedEEType | HasComponentSizeFlag | 1;
     m_uBaseSize = sizeof(Array) + SYNC_BLOCK_SKEW;
 }

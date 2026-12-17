@@ -807,6 +807,7 @@ private:
 public:
     GenTree* TryImportLog2(GenTree* operand, var_types type, var_types retType);
     bool KeepIntrinsicCall(GenTreeCall* call);
+    void* GetArrayInitializationData(CORINFO_FIELD_HANDLE field, unsigned size, unsigned elementSize);
     bool IsUnsupportedPInvokeCallConv(CorInfoCallConvExtension callConv) const;
     bool IsMustTailCandidate(GenTreeCall* call);
     bool IsLlvmIntrinsic(NamedIntrinsic intrinsicName) const;

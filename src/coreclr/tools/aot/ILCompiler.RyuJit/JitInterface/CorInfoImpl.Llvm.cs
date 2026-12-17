@@ -175,6 +175,20 @@ namespace Internal.JitInterface
             return sig?.LlvmFixedArgumentCount ?? -1;
         }
 
+        // The Jit calls this instead of getArrayInitializationData for a big-endian target: IL data is
+        // little-endian, so the target gets a copy with the bytes of each element reversed.
+        [UnmanagedCallersOnly]
+        private static void* getArrayInitializationDataForElements(IntPtr thisHandle, CORINFO_FIELD_STRUCT_* field, uint size, uint elementSize)
+        {
+            CorInfoImpl _this = GetThis(thisHandle);
+            void* data = _this.getArrayInitializationData(field, size);
+            if (data != null && _this.HandleToObject(field).GetTypicalFieldDefinition() is EcmaField ecmaField)
+            {
+                data = (void*)_this.ObjectToHandle(_this._compilation.NodeFactory.FieldRvaData(ecmaField, (int)elementSize));
+            }
+            return data;
+        }
+
         [UnmanagedCallersOnly]
         public static CorInfoType getPrimitiveTypeForLlvmStruct(IntPtr thisHandle, CORINFO_CLASS_STRUCT_* structHnd,
                                                                CorInfoLlvmStructUse use, CorInfoType* fields)
@@ -602,6 +616,7 @@ namespace Internal.JitInterface
             jitImports[(int)EEApiId.EEAI_GetStackTraceIpForCallSite] = (delegate* unmanaged<IntPtr, uint, uint*, IntPtr>)&getStackTraceIpForCallSite;
             jitImports[(int)EEApiId.EEAI_GetJitTestInfo] = (delegate* unmanaged<IntPtr, CorInfoLlvmJitTestKind, CORINFO_LLVM_JIT_TEST_INFO*, void>)&getJitTestInfo;
             jitImports[(int)EEApiId.EEAI_GetNativeCallInfo] = (delegate* unmanaged<IntPtr, CORINFO_METHOD_STRUCT_*, CORINFO_SIG_INFO*, int*, int>)&getNativeCallInfo;
+            jitImports[(int)EEApiId.EEAI_GetArrayInitializationData] = (delegate* unmanaged<IntPtr, CORINFO_FIELD_STRUCT_*, uint, uint, void*>)&getArrayInitializationDataForElements;
             jitImports[(int)EEApiId.EEAI_Count] = (void*)0x1234;
 
 #if DEBUG

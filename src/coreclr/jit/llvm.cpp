@@ -73,6 +73,30 @@ bool Compiler::IsHfa(CORINFO_CLASS_HANDLE hClass) { return false; }
 var_types Compiler::GetHfaType(CORINFO_CLASS_HANDLE hClass) { return TYP_UNDEF; }
 unsigned Compiler::GetHfaCount(CORINFO_CLASS_HANDLE hClass) { return 0; }
 
+//------------------------------------------------------------------------
+// gtTargetToHostOrder:
+//   Convert a scalar read from target memory to host byte order, in place.
+//
+// Parameters:
+//   type  - The type of the value
+//   value - Pointer to the value
+//
+// Notes:
+//   getStaticFieldContent and getObjectContent return the target's memory,
+//   so on a big-endian target the bytes of a number are reversed for the
+//   host. Object handles are host values and vectors stay byte images.
+//
+void Compiler::gtTargetToHostOrder(var_types type, uint8_t* value)
+{
+    if ((JitConfig.JitBigEndian() != 0) && varTypeIsArithmetic(type))
+    {
+        for (unsigned i = 0, j = genTypeSize(type) - 1; i < j; i++, j--)
+        {
+            std::swap(value[i], value[j]);
+        }
+    }
+}
+
 Llvm::Llvm(Compiler* compiler)
     : m_pEECorInfo(*((void**)compiler->info.compCompHnd + 1)) // TODO-LLVM: hack. CorInfoImpl* is the first field of JitInterfaceWrapper.
     , m_context(GetSingleThreadedCompilationContext())
@@ -834,6 +858,32 @@ CORINFO_GENERIC_HANDLE Llvm::GetPreciseVirtualUnwindInfo(
 bool Llvm::IsVirtualUnwindFrameVisible()
 {
     return CallEEApi<EEAI_IsVirtualUnwindFrameVisible, bool>(m_pEECorInfo);
+}
+
+//------------------------------------------------------------------------
+// GetArrayInitializationData: Get the static data of an RVA field that
+// initializes an array or a span.
+//
+// Arguments:
+//    field       - The RVA field
+//    size        - The size of the data
+//    elementSize - The size of an element of the array or span
+//
+// Return Value:
+//    The data symbol, or "nullptr" if the data cannot be used.
+//
+// Notes:
+//    IL data is little-endian, so a big-endian target gets a copy with the
+//    bytes of each element reversed.
+//
+void* Llvm::GetArrayInitializationData(CORINFO_FIELD_HANDLE field, unsigned size, unsigned elementSize)
+{
+    if (JitConfig.JitBigEndian() == 0)
+    {
+        return m_info->compCompHnd->getArrayInitializationData(field, size);
+    }
+
+    return CallEEApi<EEAI_GetArrayInitializationData, void*>(m_pEECorInfo, field, size, elementSize);
 }
 
 bool Llvm::IsStackTraceCallSiteTrackingEnabled()

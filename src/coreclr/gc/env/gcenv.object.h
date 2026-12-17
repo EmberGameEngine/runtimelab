@@ -71,6 +71,7 @@ public:
     void InitializeFreeObject()
     {
         m_baseSize = 3 * sizeof(void *);
+        // NAOT-LLVM: the component size (1) is the low half of m_flags, in either byte order.
         m_flags = MTFlag_HasComponentSize | MTFlag_IsArray | 1;
     }
 
@@ -81,7 +82,7 @@ public:
 
     uint16_t RawGetComponentSize()
     {
-        // The low half of m_flags, which is not at offset 0 on a big-endian target.
+        // NAOT-LLVM: the low half of m_flags, which is not at offset 0 on a big-endian target.
         return (uint16_t)m_flags;
     }
 

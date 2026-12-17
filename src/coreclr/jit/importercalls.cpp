@@ -3130,7 +3130,12 @@ GenTree* Compiler::impInitializeArrayIntrinsic(CORINFO_SIG_INFO* sig)
         return nullptr;
     }
 
-    void* initData = info.compCompHnd->getArrayInitializationData(fieldToken, size.Value(), elemSize.Value());
+#ifdef TARGET_LLVM
+    // NAOT-LLVM: a big-endian target needs the data in its byte order, which depends on the element size.
+    void* initData = m_llvm->GetArrayInitializationData(fieldToken, size.Value(), elemSize.Value());
+#else
+    void* initData = info.compCompHnd->getArrayInitializationData(fieldToken, size.Value());
+#endif // TARGET_LLVM
     if (!initData)
     {
         return nullptr;
@@ -3241,7 +3246,12 @@ GenTree* Compiler::impCreateSpanIntrinsic(CORINFO_SIG_INFO* sig)
         return nullptr;
     }
 
-    void* data = info.compCompHnd->getArrayInitializationData(fieldToken, totalFieldSize, targetElemSize);
+#ifdef TARGET_LLVM
+    // NAOT-LLVM: a big-endian target needs the data in its byte order, which depends on the element size.
+    void* data = m_llvm->GetArrayInitializationData(fieldToken, totalFieldSize, targetElemSize);
+#else
+    void* data = info.compCompHnd->getArrayInitializationData(fieldToken, totalFieldSize);
+#endif // TARGET_LLVM
     if (!data)
     {
         return nullptr;
@@ -3258,7 +3268,7 @@ GenTree* Compiler::impCreateSpanIntrinsic(CORINFO_SIG_INFO* sig)
     FieldSeq* fldSeq =
         GetFieldSeqStore()->Create(fieldToken, (ssize_t)data, FieldSeq::FieldKind::SimpleStaticKnownAddress);
 #ifdef TARGET_LLVM
-    // A big-endian target gets a swapped copy of the data, so the field's content cannot be used to fold loads.
+    // NAOT-LLVM: a big-endian target gets a swapped copy of the data, so the field's content cannot be used to fold loads.
     if ((JitConfig.JitBigEndian() != 0) && (targetElemSize > 1))
     {
         fldSeq = nullptr;

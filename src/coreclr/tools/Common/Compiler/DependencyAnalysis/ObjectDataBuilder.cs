@@ -84,7 +84,8 @@ namespace ILCompiler.DependencyAnalysis
             _data.Add(emit);
         }
 
-        // Multi-byte values are written in the byte order of the target.
+        // NAOT-LLVM: multi-byte values are written in the byte order of the target (here, in EmitLong and in the
+        // reservations below), which is big-endian for "armeb".
         private void WriteInt16(Span<byte> destination, short value)
         {
             if (_target.IsLittleEndian)
@@ -182,11 +183,11 @@ namespace ILCompiler.DependencyAnalysis
             else
             {
                 EmitByte((byte)15);
-                EmitLittleEndianUInt(emit);
+                EmitLittleEndianUInt(emit); // NAOT-LLVM: the compressed format is little-endian on every target.
             }
         }
 
-        // For the parts of compressed (NativeFormat) streams that are fixed-width: the format is little-endian.
+        // NAOT-LLVM: for the parts of compressed (NativeFormat) streams that are fixed-width: the format is little-endian.
         public void EmitLittleEndianUInt(uint emit)
         {
             BinaryPrimitives.WriteUInt32LittleEndian(_data.AppendSpan(sizeof(uint)), emit);
@@ -262,7 +263,7 @@ namespace ILCompiler.DependencyAnalysis
         public void EmitShort(Reservation reservation, short emit)
         {
             int offset = ReturnReservationTicket(reservation);
-            WriteInt16(_data.AsSpan(offset), emit);
+            WriteInt16(_data.AsSpan(offset), emit); // NAOT-LLVM: target byte order
         }
 
         public Reservation ReserveInt()
@@ -273,13 +274,13 @@ namespace ILCompiler.DependencyAnalysis
         public void EmitInt(Reservation reservation, int emit)
         {
             int offset = ReturnReservationTicket(reservation);
-            WriteInt32(_data.AsSpan(offset), emit);
+            WriteInt32(_data.AsSpan(offset), emit); // NAOT-LLVM: target byte order
         }
 
         public void EmitUInt(Reservation reservation, uint emit)
         {
             int offset = ReturnReservationTicket(reservation);
-            WriteInt32(_data.AsSpan(offset), (int)emit);
+            WriteInt32(_data.AsSpan(offset), (int)emit); // NAOT-LLVM: target byte order
         }
 
         public void AddReloc(Relocation reloc)

@@ -188,7 +188,7 @@ FORCEINLINE void InlineWriteBarrier(void * dst, void * ref)
         // with g_lowest/highest_address check above. See comment in code:gc_heap::grow_brick_card_tables.
         size_t cardByte = (size_t)dst >> LOG2_CLUMP_SIZE;
 #if BIGENDIAN
-        // The GC reads the card table as uint32_t words with the first card in bit 0, so a
+        // NAOT-LLVM: the GC reads the card table as uint32_t words with the first card in bit 0, so a
         // big-endian target keeps the card bytes of each word in reverse order.
         cardByte ^= sizeof(uint32_t) - 1;
 #endif
@@ -314,7 +314,7 @@ FORCEINLINE void InlinedBulkWriteBarrier(void* pMemStart, size_t cbMemSize)
     size_t startingClump = startAddress >> LOG2_CLUMP_SIZE;
     size_t endingClump = (endAddress + CLUMP_SIZE - 1) >> LOG2_CLUMP_SIZE;
 #if BIGENDIAN
-    // The card bytes of each uint32_t word are in reverse order (see InlineWriteBarrier), so mark
+    // NAOT-LLVM: the card bytes of each uint32_t word are in reverse order (see InlineWriteBarrier), so mark
     // whole words.
     startingClump &= ~(sizeof(uint32_t) - 1);
     endingClump = (endingClump + sizeof(uint32_t) - 1) & ~(sizeof(uint32_t) - 1);

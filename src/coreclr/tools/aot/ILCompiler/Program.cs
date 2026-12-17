@@ -135,6 +135,7 @@ namespace ILCompiler
             SharedGenericsMode genericsMode = SharedGenericsMode.CanonicalReferenceTypes;
 
             var simdVectorLength = instructionSetSupport.GetVectorTSimdVector();
+            // NAOT-LLVM: "armeb" is 32-bit ARM with big-endian data, which only the LLVM code generator supports.
             var targetDetails = new TargetDetails(targetArchitecture, targetOS, targetAbi, simdVectorLength, isLlvmCodegen)
             {
                 IsLittleEndian = !Helpers.IsBigEndianArchitecture(Get(_command.TargetArchitecture))
@@ -503,7 +504,7 @@ namespace ILCompiler
             MetadataManagerOptions metadataOptions = default;
             if (Get(_command.Dehydrate))
             {
-                // DehydratedDataNode reads relocation addends in host order.
+                // NAOT-LLVM: DehydratedDataNode reads relocation addends in host order.
                 if (!typeSystemContext.Target.IsLittleEndian)
                     throw new CommandLineException("Dehydration is not supported on big-endian targets.");
                 metadataOptions |= MetadataManagerOptions.DehydrateData;
