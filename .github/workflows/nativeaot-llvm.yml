@@ -855,6 +855,8 @@ jobs:
           tar -xf "$RUNNER_TEMP/intree/bin.tar"
           tar -xf "$RUNNER_TEMP/ilc/ilc.tar"
 
+      - uses: ./.github/actions/enable-ilc-crash-dumps
+
       - name: Build the runtime tests
         run: ./src/tests/build.sh nativeaot $BUILD_CONFIG wasm $TARGET_OS ci tree nativeaot tree async /p:LibrariesConfiguration=$BUILD_CONFIG
 
@@ -968,6 +970,8 @@ jobs:
           tar -xf "$RUNNER_TEMP/intree/bin.tar"
           tar -xf "$RUNNER_TEMP/ilc/ilc.tar"
 
+      - uses: ./.github/actions/enable-ilc-crash-dumps
+
       - name: Build the GC tests
         run: >-
           ./src/tests/build.sh nativeaot $BUILD_CONFIG wasm wasi ci tree GC
@@ -1066,6 +1070,8 @@ jobs:
           tar -xf "$RUNNER_TEMP/intree/bin.tar"
           tar -xf "$RUNNER_TEMP/ilc/ilc.tar"
 
+      - uses: ./.github/actions/enable-ilc-crash-dumps
+
       - name: Build the GC tests
         run: >-
           ./src/tests/build.sh nativeaot $BUILD_CONFIG wasm browser ci tree GC
@@ -1154,6 +1160,8 @@ jobs:
         run: |
           tar -xf "$RUNNER_TEMP/intree/bin.tar"
           tar -xf "$RUNNER_TEMP/ilc/ilc.tar"
+
+      - uses: ./.github/actions/enable-ilc-crash-dumps
 
       - name: Build the GC tests that start threads
         run: >-
@@ -1305,6 +1313,8 @@ jobs:
         run: |
           tar -xf "$RUNNER_TEMP/intree/bin.tar"
           tar -xf "$RUNNER_TEMP/ilc/ilc.tar"
+
+      - uses: ./.github/actions/enable-ilc-crash-dumps
 
       - name: Build the threads tests
         run: >-
@@ -1460,6 +1470,8 @@ jobs:
         run: |
           tar -xf "$RUNNER_TEMP/intree/bin.tar"
           tar -xf "$RUNNER_TEMP/ilc/ilc.tar"
+
+      - uses: ./.github/actions/enable-ilc-crash-dumps
 
       - name: Restore XHarness
         run: ./dotnet.sh tool restore
@@ -1655,6 +1667,8 @@ jobs:
           tar -xf "$RUNNER_TEMP/intree/bin.tar"
           tar -xf "$RUNNER_TEMP/ilc/ilc.tar"
 
+      - uses: ./.github/actions/enable-ilc-crash-dumps
+
       - name: Restore XHarness
         run: ./dotnet.sh tool restore
 
@@ -1682,6 +1696,7 @@ jobs:
           path: |
             artifacts/bin/${{ matrix.name }}/**/xharness-output/**
             artifacts/bin/${{ matrix.name }}/**/testResults.xml
+            artifacts/log/dumps/**
           if-no-files-found: ignore
           retention-days: 3
 
