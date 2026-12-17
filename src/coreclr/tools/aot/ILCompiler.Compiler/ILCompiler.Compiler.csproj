@@ -511,6 +511,7 @@
     <Compile Include="Compiler\DependencyAnalysis\Target_Llvm\LlvmMethodLevelVirtualUnwindModel.cs" />
     <Compile Include="Compiler\DependencyAnalysis\Target_Llvm\LlvmPreciseVirtualUnwindInfoNode.cs" />
     <Compile Include="Compiler\DependencyAnalysis\Target_Llvm\LlvmStackTraceCallSitesNode.cs" />
+    <Compile Include="Compiler\DependencyAnalysis\Target_Llvm\LlvmStructClassifier.cs" />
     <Compile Include="Compiler\DependencyAnalysis\Target_Llvm\StackTraceLineNumbersNode.Llvm.cs" />
     <Compile Include="Compiler\DependencyAnalysis\Target_Wasm\WasmFunctionType.cs" />
     <Compile Include="Compiler\DependencyAnalysis\Target_Wasm\LlvmWasmEmitter.cs" />
