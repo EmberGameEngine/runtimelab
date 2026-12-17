@@ -82,8 +82,10 @@ if ! link "$sdk/libaotminipal.a" > "$work/link.log" 2>&1; then
   cat "$work/link.log" >&2
   fail "atomics8 does not link with libaotminipal.a"
 else
+  # Not piped into grep -q, which exits at the first match and can fail llvm-nm, and with pipefail the check.
+  symbols="$("$llvm_bin/llvm-nm" "$work/atomics8.elf")"
   for operation in $required; do
-    if ! "$llvm_bin/llvm-nm" "$work/atomics8.elf" | grep -Eq "^[0-9a-f]+ W __atomic_${operation}_8$"; then
+    if ! grep -Eq "^[0-9a-f]+ W __atomic_${operation}_8$" <<< "$symbols"; then
       fail "__atomic_${operation}_8 is not a weak definition in the linked program"
     fi
   done
