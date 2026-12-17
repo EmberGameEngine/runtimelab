@@ -228,7 +228,6 @@ namespace System.Threading.Tests
 
         [ConditionalFact(typeof(PlatformDetection), nameof(PlatformDetection.IsNotMobile))]
         [PlatformSpecific(TestPlatforms.AnyUnix)]
-        [ActiveIssue("https://github.com/dotnet/runtime/issues/48720", TestPlatforms.AnyUnix, TargetFrameworkMonikers.Netcoreapp, TestRuntimes.Any /* NativeAOT */)]
         public void Ctor_InvalidNames_Unix()
         {
             Assert.Throws<IOException>(() => new Mutex("Foo/Bar", options: default));
@@ -395,9 +394,6 @@ namespace System.Threading.Tests
             string name = Guid.NewGuid().ToString("N");
             string prefixedName = namePrefix + name;
             bool currentSessionOnly = namePrefix != @"Global\";
-            // NAOT-LLVM: on Unix, a name without options is scoped to the current user unless the
-            // "System.Threading.Mutex.UnsafeDefaultMutexScopeGlobal" switch is set, see Mutex.Unix.cs.
-            bool currentUserOnly = !PlatformDetection.IsWindows;
 
             using (var m = new Mutex(initiallyOwned: false, prefixedName, out bool createdNew))
             {
@@ -406,18 +402,18 @@ namespace System.Threading.Tests
                 new Mutex(
                     initiallyOwned: false,
                     name,
-                    new() { CurrentUserOnly = currentUserOnly, CurrentSessionOnly = currentSessionOnly },
+                    new() { CurrentUserOnly = false, CurrentSessionOnly = currentSessionOnly },
                     out createdNew).Dispose();
                 Assert.False(createdNew);
 
                 Mutex.OpenExisting(
                     name,
-                    new() { CurrentUserOnly = currentUserOnly, CurrentSessionOnly = currentSessionOnly }).Dispose();
+                    new() { CurrentUserOnly = false, CurrentSessionOnly = currentSessionOnly }).Dispose();
 
                 Assert.True(
                     Mutex.TryOpenExisting(
                         name,
-                        new() { CurrentUserOnly = currentUserOnly, CurrentSessionOnly = currentSessionOnly },
+                        new() { CurrentUserOnly = false, CurrentSessionOnly = currentSessionOnly },
                         out Mutex m2));
                 m2.Dispose();
             }
@@ -426,7 +422,7 @@ namespace System.Threading.Tests
                 new Mutex(
                     initiallyOwned: false,
                     name,
-                    new() { CurrentUserOnly = currentUserOnly, CurrentSessionOnly = currentSessionOnly },
+                    new() { CurrentUserOnly = false, CurrentSessionOnly = currentSessionOnly },
                     out bool createdNew))
             {
                 Assert.True(createdNew);
