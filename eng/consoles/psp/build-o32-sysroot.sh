@@ -54,6 +54,16 @@ NEWLIB_REV=2a0f1a4496dca7369475764b7955b30ada3df773
 PTHREAD_REV=47a5f4d2504810f5f61750e06abcc0e5c28b7962
 PSPSDK_REV=6958d673dc3f52e90c52e8f45ab079ec2941a04a
 LLVM_TAG=llvmorg-23.1.7
+# The autotools that pspsdk needs when the build machine has none (macOS, which has bash 3), as tarballs of
+# ftp.gnu.org, and their SHA-256 hashes.
+GNU_TARBALLS="m4-1.4.19 autoconf-2.72 automake-1.17"
+gnu_sha256() {
+	case "$1" in
+	m4-1.4.19) echo 63aede5c6d33b6d9b13511cd0be2cac046f2e70fd0a07aa9573a04a82783af96 ;;
+	autoconf-2.72) echo ba885c1319578d6c94d46e9b0dceb4014caafe2490e437a0dbca3f270a223f5a ;;
+	automake-1.17) echo 8920c1fc411e13b90bf704ef9db6f29d540e76d232cb3b2c9f4dc4cc599bd990 ;;
+	esac
+}
 
 log() { printf '== %s\n' "$*"; }
 
@@ -81,10 +91,27 @@ step_fetch() {
 	fi
 	if ! command -v autoreconf >/dev/null; then
 		mkdir -p "$SRC/gnu"
-		for t in m4/m4-1.4.19 autoconf/autoconf-2.72 automake/automake-1.17; do
-			[ -f "$SRC/gnu/${t#*/}.tar.xz" ] || curl -sSfL -o "$SRC/gnu/${t#*/}.tar.xz" "https://ftp.gnu.org/gnu/$t.tar.xz"
+		for t in $GNU_TARBALLS; do
+			[ -f "$SRC/gnu/$t.tar.xz" ] || curl -sSfL -o "$SRC/gnu/$t.tar.xz" "https://ftp.gnu.org/gnu/${t%%-[0-9]*}/$t.tar.xz"
 		done
+		verify_gnu
 	fi
+}
+
+# The tarballs are built and run on the build machine, so check them against the hashes of the releases.
+verify_gnu() {
+	local sha256 t
+	if command -v sha256sum >/dev/null; then
+		sha256=(sha256sum -c)
+	else
+		sha256=(shasum -a 256 -c)
+	fi
+	for t in $GNU_TARBALLS; do
+		(cd "$SRC/gnu" && echo "$(gnu_sha256 "$t")  $t.tar.xz" | "${sha256[@]}") || {
+			echo "error: $SRC/gnu/$t.tar.xz does not match its SHA-256 hash. Delete it and run the fetch step again." >&2
+			exit 1
+		}
+	done
 }
 
 # pspsdk needs autoconf and automake, and the m4 of macOS is too old for autoconf.
@@ -92,7 +119,8 @@ step_host() {
 	command -v autoreconf >/dev/null && return
 	log "host autotools"
 	rm -rf "$B/host" && mkdir -p "$B/host"
-	for t in m4-1.4.19 autoconf-2.72 automake-1.17; do
+	verify_gnu
+	for t in $GNU_TARBALLS; do
 		tar -xf "$SRC/gnu/$t.tar.xz" -C "$B/host"
 		(cd "$B/host/$t" && ./configure -q --prefix="$O32/host" && make -s -j"$JOBS" && make -s install) >"$B/host/$t.log" 2>&1
 	done
