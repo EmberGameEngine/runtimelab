@@ -114,6 +114,9 @@ namespace ILCompiler
             }
             bool isWasm = targetArchitecture is TargetArchitecture.Wasm32 or TargetArchitecture.Wasm64;
             bool isLlvmCodegen = isWasm || codegen == "llvm";
+            // NAOT-LLVM: Only the LLVM backend implements the 32-bit console ABIs.
+            if (targetArchitecture is TargetArchitecture.PowerPC or TargetArchitecture.Mipsel && (!isLlvmCodegen || targetOS != TargetOS.Linux))
+                throw new CommandLineException("PowerPC and MIPS console targets require --codegen:llvm --targetos:linux.");
 
             // NAOT-LLVM: Both WebAssembly widths use the Wasm32 instruction set table.
             InstructionSetSupport instructionSetSupport = Helpers.ConfigureInstructionSetSupport(Get(_command.InstructionSet), Get(_command.MaxVectorTBitWidth), isVectorTOptimistic,
