@@ -31,7 +31,7 @@
 #include <minipal/cpucount.h>
 #include <sched.h>
 #include <sys/types.h>
-#ifndef TARGET_WASI // no dynamic linking in Wasi
+#if !defined(TARGET_WASI) && !defined(TARGET_CONSOLE) // no dynamic linking in Wasi and the consoles
 #include <dlfcn.h>
 #endif
 #include <dirent.h>
@@ -71,7 +71,7 @@
 #include <mach/mach.h>
 #endif
 
-#ifndef HOST_WASM
+#if !defined(HOST_WASM) && !defined(TARGET_CONSOLE)
 #include <sys/mman.h>
 #endif
 
@@ -81,6 +81,55 @@
 
 #ifdef TARGET_HAIKU
 #include <OS.h>
+#endif
+
+#ifdef TARGET_CONSOLE
+#include "console/consolememory.h"
+#include "console/consolethread.h"
+#endif
+
+// NAOT-LLVM: the clock of the event conditions. Some consoles' pthreads only wait on CLOCK_REALTIME.
+#ifdef TARGET_CONSOLE
+#define UNIX_EVENT_CLOCK CONSOLE_COND_CLOCK
+#else
+#define UNIX_EVENT_CLOCK CLOCK_MONOTONIC
+#endif
+
+#ifdef TARGET_HORIZON
+#include <sys/reent.h>
+
+// libctru's headers clash with the runtime's names (its "Thread" type), so declare what is used here.
+// HorizonThread mirrors libctru's thread control block ("struct Thread_tag" in its internal.h), which
+// holds the thread's stack.
+struct HorizonThread
+{
+    uint32_t handle;
+    void (*entrypoint)(void*);
+    void* argument;
+    int exitCode;
+    bool detached;
+    bool finished;
+    struct _reent reent;
+    void* stackTop;
+};
+
+static const uint32_t HorizonCurrentProcessHandle = 0xFFFF8001;
+
+extern "C" HorizonThread* threadGetCurrent();
+extern "C" void svcSleepThread(int64_t nanoseconds);
+extern "C" int32_t svcOutputDebugString(const char* message, int32_t length);
+extern "C" int32_t svcGetProcessId(uint32_t* processId, uint32_t process);
+extern "C" uint32_t __ctru_heap;
+extern "C" uint32_t __stacksize__;
+extern "C" const size_t __tdata_align;
+
+// svcGetProcessorID. Azahar does not implement it and leaves r0 as it was, which then reads as core 0.
+static int32_t HorizonGetProcessorId()
+{
+    register int32_t processorId asm("r0") = 0;
+    __asm__ volatile("svc 0x11" : "+r"(processorId) : : "r1", "r2", "r3", "r12", "memory");
+    return processorId;
+}
 #endif
 
 using std::nullptr_t;
@@ -285,7 +334,7 @@ public:
 
 #if HAVE_PTHREAD_CONDATTR_SETCLOCK && !HAVE_CLOCK_GETTIME_NSEC_NP
         // Ensure that the pthread_cond_timedwait will use CLOCK_MONOTONIC
-        st = pthread_condattr_setclock(&attrs, CLOCK_MONOTONIC);
+        st = pthread_condattr_setclock(&attrs, UNIX_EVENT_CLOCK); // NAOT-LLVM: see UNIX_EVENT_CLOCK
         if (st != 0)
         {
             ASSERT_UNCONDITIONALLY("Failed to set UnixEvent condition variable wait clock");
@@ -348,7 +397,7 @@ public:
         if (milliseconds != INFINITE)
         {
 #if HAVE_PTHREAD_CONDATTR_SETCLOCK
-            clock_gettime(CLOCK_MONOTONIC, &endTime);
+            clock_gettime(UNIX_EVENT_CLOCK, &endTime); // NAOT-LLVM: see UNIX_EVENT_CLOCK
 #else
             // NAOT-LLVM: without pthread_condattr_setclock the condition waits on its default clock.
             clock_gettime(CLOCK_REALTIME, &endTime);
@@ -617,6 +666,21 @@ struct TlsDestructionMonitor
 thread_local TlsDestructionMonitor tls_destructionMonitor;
 #endif
 
+#ifdef TARGET_CONSOLE
+// NAOT-LLVM: the consoles do not run the destructor of tls_destructionMonitor, so System.Native detaches the
+// threads that it created when they return (see consolethread.h). The monitor forgets the thread, so that it
+// is not detached twice where the destructor does run.
+extern "C" void PalConsoleDetachCurrentThread()
+{
+    void* thread = tls_destructionMonitor.m_thread;
+    if (thread != nullptr)
+    {
+        tls_destructionMonitor.SetThread(nullptr);
+        RuntimeThreadShutdown(thread);
+    }
+}
+#endif
+
 // This thread local variable is used for delegate marshalling
 PLATFORM_THREAD_LOCAL intptr_t tls_thunkData;
 
@@ -647,6 +711,16 @@ void PalAttachThread(void* thread)
     }
 #else
     tls_destructionMonitor.SetThread(thread);
+#endif
+
+#ifdef TARGET_HORIZON
+    // The process-wide memory barrier only orders the accesses of the current core (see
+    // minipal_memory_barrier_process_wide), so all managed code must run on the application core.
+    if (HorizonGetProcessorId() != 0)
+    {
+        PalPrintFatalError("Managed code can only run on threads of core 0.\n");
+        RhFailFast();
+    }
 #endif
 
     UnmaskActivationSignal();
@@ -753,8 +827,14 @@ void PalSleep(uint32_t milliseconds)
 
 UInt32_BOOL __stdcall PalSwitchToThread()
 {
+#ifdef TARGET_HORIZON
+    // Horizon does not time-slice and a zero sleep only yields to threads of the same priority, so sleep
+    // to let threads of a lower priority, such as the finalizer thread, reach a GC safe point.
+    svcSleepThread(1000000);
+#else
     // sched_yield yields to another thread in the current process.
     sched_yield();
+#endif
 
     // The return value of sched_yield indicates the success of the call and does not tell whether a context switch happened.
     // On Linux sched_yield is documented as never failing.
@@ -812,6 +892,13 @@ bool PalStartBackgroundWork(_In_ BackgroundCallback callback, _In_opt_ void* pCa
     ASSERT(st == 0);
 
     size_t stacksize = GetDefaultStackSizeSetting();
+#ifdef TARGET_CONSOLE
+    // NAOT-LLVM: the default stack of the consoles is too small for the GC.
+    if (stacksize == 0)
+    {
+        stacksize = CONSOLE_DEFAULT_STACK_SIZE;
+    }
+#endif
     if (stacksize != 0)
     {
         st = pthread_attr_setstacksize(&attrs, stacksize);
@@ -881,7 +968,8 @@ HANDLE PalGetModuleHandleFromPointer(_In_ void* pointer, bool pinModule)
 
     // Emscripten's implementation of dladdr corrupts memory,
     // but always returns 0 for the module handle, so just skip the call
-#if !defined(HOST_WASM)
+    // NAOT-LLVM: the consoles have no dynamic linker to ask.
+#if !defined(HOST_WASM) && !defined(TARGET_CONSOLE)
     Dl_info info;
     int st = dladdr(pointer, &info);
     if (st != 0)
@@ -898,7 +986,7 @@ HANDLE PalGetModuleHandleFromPointer(_In_ void* pointer, bool pinModule)
 
         moduleHandle = info.dli_fbase;
     }
-#endif //!defined(HOST_WASM)
+#endif //!defined(HOST_WASM) && !defined(TARGET_CONSOLE)
 
     return moduleHandle;
 }
@@ -910,6 +998,10 @@ void PalPrintFatalError(const char* message)
     // write() has __attribute__((warn_unused_result)) in glibc, for which gcc 11+ issue `-Wunused-result` even with `(void)write(..)`,
     // so we use additional NOT(!) operator to force unused-result suppression.
     (void)!write(STDERR_FILENO, message, strlen(message));
+#if defined(TARGET_HORIZON)
+    // Standard error goes nowhere unless the host opened a console.
+    svcOutputDebugString(message, (int32_t)strlen(message));
+#endif
 }
 
 char* PalCopyTCharAsChar(const TCHAR* toCopy)
@@ -924,7 +1016,45 @@ char* PalCopyTCharAsChar(const TCHAR* toCopy)
     return copy.Extract();
 }
 
-#ifndef HOST_WASM
+#ifdef TARGET_CONSOLE
+// The consoles cannot change the protection of heap pages: an inaccessible page is a page that is not committed.
+_Ret_maybenull_ _Post_writable_byte_size_(size) void* PalVirtualAlloc(size_t size, uint32_t protect)
+{
+    if (protect != PAGE_READWRITE)
+    {
+        return NULL;
+    }
+
+    void* pMemory = ConsoleReserveMemory(size, 0);
+    if (pMemory != NULL && !ConsoleCommitMemory(pMemory, size))
+    {
+        ConsoleReleaseMemory(pMemory, size);
+        return NULL;
+    }
+    return pMemory;
+}
+
+void PalVirtualFree(_In_ void* pAddress, size_t size)
+{
+    ConsoleReleaseMemory(pAddress, size);
+}
+
+UInt32_BOOL PalVirtualProtect(_In_ void* pAddress, size_t size, uint32_t protect)
+{
+    uint8_t* pPageStart = ALIGN_DOWN((uint8_t*)pAddress, OS_PAGE_SIZE);
+    size_t memSize = ALIGN_UP((uint8_t*)pAddress + size, OS_PAGE_SIZE) - pPageStart;
+
+    switch (protect)
+    {
+    case PAGE_NOACCESS:
+        return ConsoleDecommitMemory(pPageStart, memSize);
+    case PAGE_READWRITE:
+        return ConsoleCommitMemory(pPageStart, memSize);
+    default:
+        return UInt32_FALSE;
+    }
+}
+#elif !defined(HOST_WASM)
 HANDLE PalLoadLibrary(const char* moduleName)
 {
     return dlopen(moduleName, RTLD_LAZY);
@@ -996,7 +1126,7 @@ UInt32_BOOL PalVirtualProtect(_In_ void* pAddress, size_t size, uint32_t protect
 
     return mprotect(pPageStart, memSize, unixProtect) == 0;
 }
-#endif // !HOST_WASM
+#endif // TARGET_CONSOLE
 
 #if (defined(HOST_MACCATALYST) || defined(HOST_IOS) || defined(HOST_TVOS)) && defined(HOST_ARM64)
 extern "C" void sys_icache_invalidate(const void* start, size_t len);
@@ -1034,7 +1164,14 @@ void PalFlushInstructionCache(_In_ void* pAddress, size_t size)
 
 uint32_t PalGetCurrentProcessId()
 {
+#ifdef TARGET_HORIZON
+    // newlib's getpid is a stub that fails.
+    uint32_t processId;
+    svcGetProcessId(&processId, HorizonCurrentProcessHandle);
+    return processId;
+#else
     return getpid();
+#endif
 }
 
 UInt32_BOOL PalSetEvent(HANDLE event)
@@ -1261,6 +1398,21 @@ bool PalGetMaximumStackBounds(_Out_ void** ppStackLowOut, _Out_ void** ppStackHi
 
 #if defined(HOST_WASM) && !defined(FEATURE_LLVM_MANAGED_THREADS)
     PalGetMaximumStackBounds_SingleThreadedWasm(&pStackLowOut, &pStackHighOut);
+#elif defined(TARGET_HORIZON)
+    // libctru moves the stack of the main thread to the start of its heap, and puts the stack of other
+    // threads after their control block (see threadCreate).
+    HorizonThread* thread = threadGetCurrent();
+    if (thread == NULL)
+    {
+        pStackLowOut = (void*)(uintptr_t)__ctru_heap;
+        pStackHighOut = (void*)ALIGN_UP((uintptr_t)__ctru_heap + __stacksize__, 8);
+    }
+    else
+    {
+        size_t alignment = __tdata_align > 8 ? __tdata_align : 8;
+        pStackLowOut = (uint8_t*)thread + ALIGN_UP(sizeof(HorizonThread), alignment);
+        pStackHighOut = thread->stackTop;
+    }
 #elif defined(__APPLE__)
     // This is a Mac specific method
     pStackHighOut = pthread_get_stackaddr_np(pthread_self());
@@ -1320,6 +1472,11 @@ int32_t PalGetModuleFileName(_Out_ const TCHAR** pModuleNameOut, HANDLE moduleBa
     const TCHAR* wasmModuleName = "WebAssemblyModule";
     *pModuleNameOut = wasmModuleName;
     return strlen(wasmModuleName);
+#elif defined(TARGET_CONSOLE)
+    // A single static image, without a dynamic linker to ask for its name.
+    const TCHAR* consoleModuleName = "ConsoleModule";
+    *pModuleNameOut = consoleModuleName;
+    return strlen(consoleModuleName);
 #else // HOST_WASM
     Dl_info dl;
     if (dladdr(moduleBase, &dl) == 0)

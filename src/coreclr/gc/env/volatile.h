@@ -71,7 +71,10 @@
 #endif
 
 #if defined(__GNUC__)
-#if defined(HOST_ARM) || defined(HOST_ARM64)
+#if defined(HOST_ARM) && __ARM_ARCH < 7
+// NAOT-LLVM: ARMv6 has no dmb instruction; the compiler emits the equivalent CP15 barrier.
+#define VOLATILE_MEMORY_BARRIER() __sync_synchronize()
+#elif defined(HOST_ARM) || defined(HOST_ARM64)
 // This is functionally equivalent to the MemoryBarrier() macro used on ARM on Windows.
 #define VOLATILE_MEMORY_BARRIER() asm volatile ("dmb ish" : : : "memory")
 #elif defined(HOST_LOONGARCH64)

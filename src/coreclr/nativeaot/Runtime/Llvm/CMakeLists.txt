@@ -6,7 +6,10 @@ project(LlvmRuntime)
 
 # Only the thunk allocator and its signature-independent entry stubs use the platform ABI.
 # Configure them before replacing the native architecture definitions with the LLVM model.
-add_subdirectory(Thunks)
+# NAOT-LLVM: the consoles cannot map executable data pages, so they have no thunks (see portable.cpp).
+if(NOT CLR_CMAKE_TARGET_CONSOLE)
+  add_subdirectory(Thunks)
+endif()
 include(definitions.cmake)
 add_subdirectory(datadescriptor)
 
@@ -19,16 +22,22 @@ endif()
 if(CLR_CMAKE_TARGET_ARCH_AMD64 OR CLR_CMAKE_TARGET_ARCH_I386 OR CLR_CMAKE_TARGET_ARCH_ARM64)
   list(APPEND LLVM_RUNTIME_SOURCES PlatformIntrinsics.cpp)
 endif()
-if(CLR_CMAKE_TARGET_UNIX)
-  list(APPEND LLVM_RUNTIME_SOURCES ${NATIVEAOT_RUNTIME_DIR}/unix/cgroupcpu.cpp)
+if(CLR_CMAKE_TARGET_CONSOLE)
+  list(APPEND LLVM_RUNTIME_SOURCES ${NATIVEAOT_RUNTIME_DIR}/console/HardwareExceptions.cpp)
+else()
+  if(CLR_CMAKE_TARGET_UNIX)
+    list(APPEND LLVM_RUNTIME_SOURCES ${NATIVEAOT_RUNTIME_DIR}/unix/cgroupcpu.cpp)
+  endif()
+  list(APPEND LLVM_RUNTIME_SOURCES
+    HardwareExceptions.cpp
+    $<TARGET_OBJECTS:Runtime.Llvm.Thunks>
+    $<FILTER:$<TARGET_OBJECTS:Runtime.AsmHelpers>,INCLUDE,InteropThunksHelpers|ThunkPoolThunks>
+  )
 endif()
 if(CLR_CMAKE_TARGET_WIN32 AND CLR_CMAKE_TARGET_ARCH_I386)
   list(APPEND LLVM_RUNTIME_SOURCES AtomicLibcalls.cpp MsvcX86Math.cpp)
 endif()
 list(APPEND LLVM_RUNTIME_SOURCES
-  HardwareExceptions.cpp
-  $<TARGET_OBJECTS:Runtime.Llvm.Thunks>
-  $<FILTER:$<TARGET_OBJECTS:Runtime.AsmHelpers>,INCLUDE,InteropThunksHelpers|ThunkPoolThunks>
   ${NATIVEAOT_RUNTIME_DIR}/AsmOffsetsVerify.cpp
   ${LLVM_SHARED_SOURCES}
 )
@@ -111,6 +120,10 @@ install_static_library(Runtime.Llvm.ServerGC aotsdk nativeaot)
 install_static_library(EmulatedExceptionHandling aotsdk nativeaot)
 install_static_library(NativeExceptionHandling aotsdk nativeaot)
 install_static_library(standalonegc-disabled.Llvm aotsdk nativeaot)
+if(CLR_CMAKE_TARGET_CONSOLE)
+  # The full runtime, which installs it elsewhere, is not built for the consoles.
+  install_static_library(aotminipal aotsdk nativeaot)
+endif()
 
 # The bootstrapper of LLVM targets does not register the OS module with a native code manager.
 add_library(bootstrapper.Llvm OBJECT ${NATIVEAOT_RUNTIME_DIR}/../Bootstrap/main.cpp)
