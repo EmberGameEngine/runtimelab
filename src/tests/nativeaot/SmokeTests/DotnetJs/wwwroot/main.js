@@ -7,9 +7,12 @@ const { runMain, setModuleImports, getAssemblyExports } = await dotnet
     .withMainAssembly("DotnetJs.App")
     .create();
 
+let calls = 0;
 setModuleImports('main.js', {
     interop: {
         math: (a, b, c) => a + b * c,
+        countCall: () => ++calls,
+        getCalls: () => calls,
     }
 });
 
@@ -59,6 +62,23 @@ try {
         result = 20;
     }
     console.log(`Thrown expected exception: ${e.message}`);
+}
+
+// The JS interop of threaded builds (WasmEnableThreads).
+const interop = exports.DotnetJs.App.Program.Interop;
+if (interop.ThreadCallsMainThreadJS) {
+    if (!await interop.ThreadCallsMainThreadJS()) {
+        console.log("Unexpected result from ThreadCallsMainThreadJS");
+        result = 26;
+    }
+    if (!await interop.MainThreadWaitDefersThreadJS()) {
+        console.log("Unexpected result from MainThreadWaitDefersThreadJS");
+        result = 28;
+    }
+    if (!await interop.JSWebWorkerCallsJS()) {
+        console.log("Unexpected result from JSWebWorkerCallsJS");
+        result = 29;
+    }
 }
 
 // Before the HTTP test, whose server keeps NodeJS running.
