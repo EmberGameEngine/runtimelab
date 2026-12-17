@@ -17,7 +17,8 @@
 #   smoke-windows/-linux    per host OS and target, after target and host-<os>: test-packages.ps1
 #   runtime-tests-...       per host OS and target, after target and host-<os>: src/tests/nativeaot
 #   target-<os>-threads     per target, on Linux: the separate threaded runtime package (WasmEnableThreads)
-#   runtime-tests-<os>-threads  after target-<os>-threads and host-linux: the threads smoke tests
+#   runtime-tests-<os>-threads  after target-<os>-threads and host-linux: the threads smoke tests (browser: and
+#                           System.Threading.Tests)
 #   library-tests-linux     after target and host-linux: the library tests, one job per test project
 #   native-windows          after host-windows: the win-x64 native LLVM runtime packages and smoke tests;
 #                           on pull requests only when the native LLVM code changed (see build-id)
@@ -1408,7 +1409,7 @@ jobs:
 
   # The threads smoke test and the runtime async tests (src/tests/async) in Chrome, which XHarness serves
   # with the cross-origin isolation headers that shared memory needs, and the JS host test (dotnet.js, JS
-  # interop and HTTP from other threads) in NodeJS.
+  # interop and HTTP from other threads) in NodeJS. Then the System.Threading library tests in Chrome.
   runtime-tests-browser-threads:
     name: browser-wasm threads tests on Chrome (linux-x64 host)
     needs: [build-id, target-browser-threads, host-linux]
@@ -1417,7 +1418,7 @@ jobs:
       (needs.target-browser-threads.result == 'success' || needs.build-id.outputs.target-browser-threads-run != '') &&
       (needs.host-linux.result == 'success' || needs.build-id.outputs.host-linux-run != '')
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 120
     env:
       # Makes src/tests/Common/scripts/nativeaottest.sh run the tests in Chrome.
       WASM_TEST_BROWSER: Chrome
@@ -1464,6 +1465,7 @@ jobs:
 
       # The runner image comes with Chrome and the ChromeDriver that matches it.
       - name: Add ChromeDriver to the path
+        id: chromedriver
         run: echo "$CHROMEWEBDRIVER" >> "$GITHUB_PATH"
 
       - name: Build the threads tests
@@ -1474,6 +1476,17 @@ jobs:
 
       - name: Run the threads tests
         run: ./src/tests/run.sh --runnativeaottests $BUILD_CONFIG wasm browser
+
+      # Also after a failure of the threads tests. The compiler of the host job is the published one, which a local
+      # build does not look for. Shorter than the job's timeout, so that the logs are still uploaded when the tests hang.
+      - name: Build and run System.Threading.Tests
+        if: ${{ !cancelled() && steps.chromedriver.outcome == 'success' }}
+        timeout-minutes: 45
+        run: >-
+          ./dotnet.sh build /t:Test src/libraries/System.Threading/tests/System.Threading.Tests.csproj -c $BUILD_CONFIG
+          /p:TargetOS=browser /p:TargetArchitecture=wasm /p:TestNativeAot=true
+          /p:RuntimeConfiguration=$BUILD_CONFIG /p:WasmEnableThreads=true /p:Scenario=WasmTestOnChrome
+          /p:CoreCLRCrossILCompilerDir="$GITHUB_WORKSPACE/artifacts/bin/coreclr/linux.x64.$BUILD_CONFIG/ilc-published/"
 
       # The output of a test only goes to its own log, next to the test.
       - name: Show the output of the failed tests
@@ -1494,6 +1507,7 @@ jobs:
           path: |
             artifacts/log/**
             artifacts/tests/coreclr/browser.wasm.${{ env.BUILD_CONFIG }}/**/xharness-output/**
+            artifacts/bin/System.Threading.Tests/**/xharness-output/**
           retention-days: 7
 
   # The library tests which dotnet/runtime runs for WebAssembly with AOT: the smoke set for browser (in Chrome)
