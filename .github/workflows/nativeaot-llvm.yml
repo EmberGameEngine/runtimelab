@@ -1779,16 +1779,22 @@ jobs:
           if-no-files-found: ignore
           retention-days: 3
 
+  # The SDKs of the embedded platforms, which are only downloads of a GitHub release.
+  consoles:
+    name: Console SDKs
+    if: github.ref_type == 'tag'
+    uses: ./.github/workflows/nativeaot-llvm-embedded.yml
+
   publish:
     name: Publish to GitHub Packages
-    needs: [target, target-wasi-threads, target-browser-threads, host-windows, host-linux, smoke-windows, smoke-linux]
+    needs: [target, target-wasi-threads, target-browser-threads, host-windows, host-linux, smoke-windows, smoke-linux, consoles]
     # The Linux host package is optional for nightly builds: publish the rest even if its build or tests failed
     # or were skipped. A release has to be complete.
     if: >-
       always() &&
       needs.target-wasi-threads.result == 'success' && needs.target-browser-threads.result == 'success' &&
       needs.target.result == 'success' && needs.host-windows.result == 'success' && needs.smoke-windows.result == 'success' &&
-      (github.ref_type != 'tag' || needs.smoke-linux.result == 'success') &&
+      (github.ref_type != 'tag' || (needs.smoke-linux.result == 'success' && needs.consoles.result == 'success')) &&
       ((github.event_name == 'push' && (github.ref == 'refs/heads/feature/NativeAOT-LLVM' || github.ref_type == 'tag')) ||
        (github.event_name == 'workflow_dispatch' && inputs.publish))
     runs-on: ubuntu-latest
@@ -1818,6 +1824,14 @@ jobs:
         with:
           name: host-linux-x64
           path: downloads/host-linux-x64
+
+      - name: Download the console SDKs
+        if: github.ref_type == 'tag'
+        uses: actions/download-artifact@v4
+        with:
+          pattern: console-sdk-*
+          path: downloads/consoles
+          merge-multiple: true
 
       # Exactly one copy of every package: the build integration package comes from the Windows host job.
       - name: Collect the packages
@@ -1881,5 +1895,12 @@ jobs:
               printf '## Issues closed since %s\n\n%s\n\n' "$previous_tag" "$issues" > notes.md
             fi
           fi
-          gh release create "$GITHUB_REF_NAME" packages/*.nupkg --verify-tag --title "$GITHUB_REF_NAME" \
+          sdks=()
+          for sdk in downloads/consoles/*.tar.gz; do
+            renamed="${sdk%.tar.gz}-${GITHUB_REF_NAME#v}.tar.gz"
+            mv "$sdk" "$renamed"
+            sdks+=("$renamed")
+          done
+          printf '## Console SDKs\n\nThe `nativeaot-llvm-sdk-*` downloads are used with the compiler of these packages, see docs/workflow/building/coreclr/nativeaot-llvm-embedded.md.\n\n' >> notes.md
+          gh release create "$GITHUB_REF_NAME" packages/*.nupkg "${sdks[@]}" --verify-tag --title "$GITHUB_REF_NAME" \
             --notes-file notes.md --generate-notes "${notes_args[@]}"

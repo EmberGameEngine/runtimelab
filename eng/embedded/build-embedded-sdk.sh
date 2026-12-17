@@ -19,21 +19,20 @@
 #
 # With --runtime-only, the script stops once the runtime is built and installed, without the managed libraries.
 # The build-only CI jobs (.github/workflows/nativeaot-llvm-embedded.yml) use it, in the container image that
-# EMBEDDED_CI_IMAGE names in the embedded platform's env.sh.
+# EMBEDDED_CI_IMAGE names in the embedded platform's env.sh. With --managed-only, it adds the managed libraries to a
+# runtime that an earlier --runtime-only run built, without the embedded platform's SDK; the CI jobs that pack the SDKs
+# of a release use it. env.sh still wants its variables to be set then, to any value.
 #
-# Usage: build-embedded-sdk.sh <os> [--runtime-only]
+# Usage: build-embedded-sdk.sh <os> [--runtime-only | --managed-only]
 set -euo pipefail
 
 repo="$(cd "$(dirname "$0")/../.." && pwd -P)"
 platforms="$repo/eng/embedded"
 os="${1:-}"
-runtime_only=0
-if [[ "${2:-}" == "--runtime-only" ]]; then
-  runtime_only=1
-fi
+mode="${2:-}"
 if [[ -z "$os" || ! -f "$platforms/$os/env.sh" ]]; then
   available="$(cd "$platforms" && for d in */; do [[ -f "$d/env.sh" ]] && printf '%s ' "${d%/}"; done)"
-  echo "usage: $0 <os>   (available: ${available:-none})" >&2
+  echo "usage: $0 <os> [--runtime-only | --managed-only]   (available: ${available:-none})" >&2
   exit 1
 fi
 
@@ -74,13 +73,18 @@ framework="${FRAMEWORK_ARTIFACTS:-$managed}/bin/microsoft.netcore.app.runtime.$M
 crypto_project="src/libraries/System.Security.Cryptography/src/System.Security.Cryptography.csproj"
 crypto="$repo/artifacts/bin/System.Security.Cryptography/Release/net11.0-browser/System.Security.Cryptography.dll"
 
-mkdir -p "$repo/artifacts/obj"
-"$repo/eng/native/version/copy_version_files.sh"
-"$repo/eng/native/gen-buildsys.sh" "$repo/src/coreclr" "$obj" "$EMBEDDED_ARCH" "$os" default Release ninja -DCLR_CMAKE_BUILD_LLVM_RUNTIME=1
-ninja -C "$obj" -j "$JOBS" nativeaot
-cmake --install "$obj" --component nativeaot
-if [[ "$runtime_only" == 1 ]]; then
-  exit 0
+if [[ "$mode" != "--managed-only" ]]; then
+  mkdir -p "$repo/artifacts/obj"
+  "$repo/eng/native/version/copy_version_files.sh"
+  "$repo/eng/native/gen-buildsys.sh" "$repo/src/coreclr" "$obj" "$EMBEDDED_ARCH" "$os" default Release ninja -DCLR_CMAKE_BUILD_LLVM_RUNTIME=1
+  ninja -C "$obj" -j "$JOBS" nativeaot
+  cmake --install "$obj" --component nativeaot
+  if declare -F embedded_post_install >/dev/null; then
+    embedded_post_install "$sdk"
+  fi
+  if [[ "$mode" == "--runtime-only" ]]; then
+    exit 0
+  fi
 fi
 
 # The managed libraries must be built with the offsets of this runtime. NativeAotLlvmAsmOffsets points the
@@ -141,7 +145,3 @@ mkdir -p "$sdk/llvm" "$sdk/framework"
 cp "$private_libs"/*.dll "$private_libs/.nativeaot-flavor" "$sdk/llvm/"
 cp "$framework"/*.dll "$sdk/framework/"
 cp "$crypto" "$sdk/framework/"
-
-if declare -F embedded_post_install >/dev/null; then
-  embedded_post_install "$sdk"
-fi

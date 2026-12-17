@@ -1,12 +1,13 @@
-# Builds the NativeAOT-LLVM runtime for the embedded platforms, without the managed libraries, and runs the tests of the
-# embedded platforms' OS layer that run on Linux. Build only: nothing here runs on a console or an emulator, and none of
-# these jobs is a required check.
+# Builds the NativeAOT-LLVM SDK of every embedded platform and runs the tests of the embedded platforms' OS layer that
+# run on Linux. Build only: nothing here runs on a console or an emulator, and none of these jobs is a required check.
+# The release build of nativeaot-llvm.yml calls this workflow and attaches the SDKs to the GitHub release.
 #
 # Jobs:
 #   host-tests   eng/embedded/run-host-tests.sh on Linux
 #   platforms    lists the embedded platforms: every eng/embedded/<os>/env.sh with an EMBEDDED_CI_IMAGE
 #   build        per platform, in its SDK container: eng/embedded/build-embedded-sdk.sh <os> --runtime-only, then
 #                eng/embedded/<os>/test-runtime.sh if the platform has one
+#   sdk          per platform: the managed libraries for that runtime, and the archive of the SDK
 name: NativeAOT-LLVM embedded
 
 on:
@@ -37,6 +38,7 @@ on:
       - 'src/native/libs/System.Native/embedded/**'
       - 'src/tests/nativeaot/Embedded/**'
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
@@ -125,4 +127,79 @@ jobs:
         with:
           name: nativeaot-llvm-${{ matrix.os }}-runtime
           path: artifacts/bin/coreclr/${{ matrix.os }}.*.Release/aotsdk
+          retention-days: 7
+      - name: Upload the offsets of the runtime
+        uses: actions/upload-artifact@v4
+        with:
+          name: nativeaot-llvm-${{ matrix.os }}-offsets
+          path: artifacts/obj/coreclr/${{ matrix.os }}.*.Release/nativeaot/Runtime/Llvm/AsmOffsets.cs
+          if-no-files-found: error
+          retention-days: 7
+
+  # The managed libraries need no SDK of the platform, only the offsets of its runtime. They are built in the image
+  # that the upstream builds use for linux-arm.
+  sdk:
+    needs: [platforms, build]
+    if: needs.platforms.outputs.matrix != '[]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    container:
+      image: mcr.microsoft.com/dotnet-buildtools/prereqs:azurelinux-3.0-net11.0-cross-arm
+      env:
+        ROOTFS_DIR: /crossrootfs/arm
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.platforms.outputs.matrix) }}
+    name: SDK (${{ matrix.os }})
+    env:
+      OS_NAME: ${{ matrix.os }}
+      # eng/embedded/<os>/env.sh checks for these, but adding the managed libraries uses none of them.
+      DEVKITPRO: /unused
+      VITASDK: /unused
+      PSPDEV: /unused
+      PSP_O32: /unused
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Mark the repository as safe
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - name: Download the runtime
+        uses: actions/download-artifact@v4
+        with:
+          name: nativeaot-llvm-${{ matrix.os }}-runtime
+          path: artifacts/bin/coreclr
+      - name: Download the offsets of the runtime
+        uses: actions/download-artifact@v4
+        with:
+          name: nativeaot-llvm-${{ matrix.os }}-offsets
+          path: artifacts/obj/coreclr
+      - name: Build the managed libraries
+        run: |
+          set -euo pipefail
+          offsets=("$PWD"/artifacts/obj/coreclr/"$OS_NAME".*.Release/nativeaot/Runtime/Llvm/AsmOffsets.cs)
+          arguments=(-a arm -os linux -c Release -cross /p:NativeAotLlvm=true "/p:NativeAotLlvmAsmOffsets=${offsets[0]}")
+          if grep -q '^EMBEDDED_BYTE_ORDER=big' "eng/embedded/$OS_NAME/env.sh"; then
+            arguments+=(/p:IsBigEndian=true)
+          fi
+          ./build.sh clr.nativeaotlibs "${arguments[@]}"
+          ./build.sh libs.sfx "${arguments[@]}"
+          ./dotnet.sh build src/libraries/System.Security.Cryptography/src/System.Security.Cryptography.csproj \
+            -c Release -f net11.0-browser -p:TargetOS=browser -p:TargetArchitecture=wasm -p:RuntimeFlavor=CoreCLR
+      - name: Lay out and pack the SDK
+        run: |
+          set -euo pipefail
+          eng/embedded/build-embedded-sdk.sh "$OS_NAME" --managed-only
+          sdk=(artifacts/bin/coreclr/"$OS_NAME".*.Release/aotsdk)
+          # A plugin built here would not load on the user's machine; the sysroot script of the platform builds it.
+          rm -f "${sdk[0]}"/ExpandI64Shifts.so
+          tar -czf "nativeaot-llvm-sdk-$OS_NAME.tar.gz" -C "${sdk[0]}" .
+      - name: Upload the SDK
+        uses: actions/upload-artifact@v4
+        with:
+          name: console-sdk-${{ matrix.os }}
+          path: nativeaot-llvm-sdk-${{ matrix.os }}.tar.gz
+          if-no-files-found: error
           retention-days: 7
