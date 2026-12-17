@@ -69,7 +69,9 @@ inline static void YieldProcessor(void)
     __asm__ __volatile__(
         "rep\n"
         "nop");
-#elif defined(HOST_ARM)
+// TODO-LLVM: the embedded platforms whose CPU is not ARM build the runtime with the ARM model; remove once ILC and the
+//   LLVM JIT target MIPS32 and PowerPC32. See issue #428.
+#elif defined(HOST_ARM) && defined(__arm__) // NAOT-LLVM: the embedded platforms build the ARM model for other CPUs.
     __asm__ __volatile__( "yield");
 #elif defined(HOST_ARM64)
     __asm__ __volatile__(

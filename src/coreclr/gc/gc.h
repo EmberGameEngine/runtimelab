@@ -306,8 +306,13 @@ public:
 
     bool IsValidSegmentSize(size_t cbSize)
     {
+#ifdef FEATURE_SMALL_GC_SEGMENTS
+        // NAOT-LLVM: small segments can be as small as 1 Mb, see INITIAL_ALLOC.
+        return (((cbSize & (1024*1024-1)) ==0) && (cbSize >> 20));
+#else
         //Must be aligned on a Mb and greater than 4Mb
         return (((cbSize & (1024*1024-1)) ==0) && (cbSize >> 22));
+#endif
     }
 
     bool IsValidGen0MaxSize(size_t cbSize)

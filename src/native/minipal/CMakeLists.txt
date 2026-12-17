@@ -29,6 +29,15 @@ if(CLR_CMAKE_HOST_UNIX)
     )
 endif()
 
+# NAOT-LLVM: the embedded platforms' parts of minipal, see embedded/minipalembedded.h.
+if(CLR_CMAKE_TARGET_EMBEDDED)
+    file(GLOB EMBEDDED_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/embedded/${CLR_CMAKE_TARGET_OS}/*.c)
+    if(NOT EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/embedded/${CLR_CMAKE_TARGET_OS}/barrier.c)
+        list(APPEND EMBEDDED_SOURCES embedded/barrier.c)
+    endif()
+    list(APPEND SOURCES ${EMBEDDED_SOURCES})
+endif()
+
 # Provide an object library for scenarios where we ship static libraries
 include_directories(${CLR_SRC_NATIVE_DIR} ${CMAKE_CURRENT_BINARY_DIR})
 

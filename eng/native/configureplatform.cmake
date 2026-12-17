@@ -226,13 +226,8 @@ if(CLR_CMAKE_TARGET_OS STREQUAL wasi)
     set(CLR_CMAKE_HOST_UNIX 1)
 endif(CLR_CMAKE_TARGET_OS STREQUAL wasi)
 
-# NAOT-LLVM: Horizon (Nintendo 3DS) is cross compiled with a bare-metal toolchain, so the target names the host.
-if(CLR_CMAKE_TARGET_OS STREQUAL horizon)
-    set(CLR_CMAKE_HOST_OS horizon)
-    set(CLR_CMAKE_HOST_UNIX 1)
-    set(CLR_CMAKE_HOST_UNIX_ARM 1)
-    set(CLR_CMAKE_HOST_HORIZON 1)
-endif(CLR_CMAKE_TARGET_OS STREQUAL horizon)
+# NAOT-LLVM: the host and target variables of the embedded platforms.
+include(${CMAKE_CURRENT_LIST_DIR}/configureembedded.cmake)
 
 #--------------------------------------------
 # This repo builds two set of binaries
@@ -451,14 +446,6 @@ if(CLR_CMAKE_TARGET_OS STREQUAL wasi)
     set(CLR_CMAKE_TARGET_WASI 1)
 endif(CLR_CMAKE_TARGET_OS STREQUAL wasi)
 
-# NAOT-LLVM: the consoles, starting with Horizon, share an OS layer on newlib, without mmap, signals or a dynamic
-# linker. Only the NativeAOT runtime for the LLVM backend and part of System.Native are built for them.
-if(CLR_CMAKE_TARGET_OS STREQUAL horizon)
-    set(CLR_CMAKE_TARGET_UNIX 1)
-    set(CLR_CMAKE_TARGET_HORIZON 1)
-    set(CLR_CMAKE_TARGET_CONSOLE 1)
-endif(CLR_CMAKE_TARGET_OS STREQUAL horizon)
-
 if(CLR_CMAKE_TARGET_UNIX)
     if(CLR_CMAKE_TARGET_ARCH STREQUAL x64)
         set(CLR_CMAKE_TARGET_UNIX_AMD64 1)
@@ -506,8 +493,10 @@ if (NOT (CLR_CMAKE_TARGET_OS STREQUAL CLR_CMAKE_HOST_OS) AND NOT CLR_CMAKE_TARGE
     endif()
 endif()
 
-# NAOT-LLVM: the consoles link position dependent images, and position independent code would need a dynamic TLS model.
-if(NOT CLR_CMAKE_TARGET_BROWSER AND NOT CLR_CMAKE_TARGET_WASI AND NOT CLR_CMAKE_TARGET_CONSOLE)
+# TODO-LLVM: no delegate thunks, a writable GS cookie and position dependent images, since the embedded platforms cannot
+#   map executable or protect pages; remove once ILC pregenerates delegate thunks. See issue #431.
+# NAOT-LLVM: the embedded platforms link position dependent images; PIC would need a dynamic TLS model.
+if(NOT CLR_CMAKE_TARGET_BROWSER AND NOT CLR_CMAKE_TARGET_WASI AND NOT CLR_CMAKE_TARGET_EMBEDDED)
     # The default linker on Solaris also does not support PIE.
     if(NOT CLR_CMAKE_TARGET_ANDROID AND NOT CLR_CMAKE_TARGET_SUNOS AND NOT CLR_CMAKE_TARGET_APPLE AND NOT MSVC)
         set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -pie")

@@ -6,8 +6,10 @@ project(LlvmRuntime)
 
 # Only the thunk allocator and its signature-independent entry stubs use the platform ABI.
 # Configure them before replacing the native architecture definitions with the LLVM model.
-# NAOT-LLVM: the consoles cannot map executable data pages, so they have no thunks (see portable.cpp).
-if(NOT CLR_CMAKE_TARGET_CONSOLE)
+# TODO-LLVM: no delegate thunks, a writable GS cookie and position dependent images, since the embedded platforms cannot
+#   map executable or protect pages; remove once ILC pregenerates delegate thunks. See issue #431.
+# NAOT-LLVM: the embedded platforms cannot map executable data pages, so they have no thunks (see portable.cpp).
+if(NOT CLR_CMAKE_TARGET_EMBEDDED)
   add_subdirectory(Thunks)
 endif()
 include(definitions.cmake)
@@ -22,8 +24,8 @@ endif()
 if(CLR_CMAKE_TARGET_ARCH_AMD64 OR CLR_CMAKE_TARGET_ARCH_I386 OR CLR_CMAKE_TARGET_ARCH_ARM64)
   list(APPEND LLVM_RUNTIME_SOURCES PlatformIntrinsics.cpp)
 endif()
-if(CLR_CMAKE_TARGET_CONSOLE)
-  list(APPEND LLVM_RUNTIME_SOURCES ${NATIVEAOT_RUNTIME_DIR}/console/HardwareExceptions.cpp)
+if(CLR_CMAKE_TARGET_EMBEDDED)
+  list(APPEND LLVM_RUNTIME_SOURCES ${NATIVEAOT_RUNTIME_DIR}/embedded/HardwareExceptions.cpp)
 else()
   if(CLR_CMAKE_TARGET_UNIX)
     list(APPEND LLVM_RUNTIME_SOURCES ${NATIVEAOT_RUNTIME_DIR}/unix/cgroupcpu.cpp)
@@ -120,8 +122,8 @@ install_static_library(Runtime.Llvm.ServerGC aotsdk nativeaot)
 install_static_library(EmulatedExceptionHandling aotsdk nativeaot)
 install_static_library(NativeExceptionHandling aotsdk nativeaot)
 install_static_library(standalonegc-disabled.Llvm aotsdk nativeaot)
-if(CLR_CMAKE_TARGET_CONSOLE)
-  # The full runtime, which installs it elsewhere, is not built for the consoles.
+if(CLR_CMAKE_TARGET_EMBEDDED)
+  # The full runtime, which installs it elsewhere, is not built for the embedded platforms.
   install_static_library(aotminipal aotsdk nativeaot)
 endif()
 
