@@ -759,6 +759,11 @@ void Llvm::AddCodeReloc(void* handle)
     CallEEApi<EEAI_AddCodeReloc, void>(m_pEECorInfo, handle);
 }
 
+int Llvm::GetSymbolOffset(void* handle)
+{
+    return CallEEApi<EEAI_GetSymbolOffset, int>(m_pEECorInfo, handle);
+}
+
 Llvm::NativeCallInfo Llvm::getNativeCallInfo(GenTreeCall* call)
 {
     NativeCallInfo info;

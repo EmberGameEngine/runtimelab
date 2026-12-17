@@ -27,6 +27,8 @@ internal static class LlvmCodegenTests
         TestVectorIntrinsics();
         TestVector128(Vector128.Create(-1, 2, -3, 4), Vector128.Create((byte)15, 0, 1, 2, 16, 255, 7, 8, 3, 4, 5, 6, 9, 10, 11, 12));
         TestStructAccess();
+        TestAtomics64(0x1_0000_0001);
+        TestGenericVirtualMethods();
         TestBlockAccess();
         TestSerialize();
         TestNativeLibcalls(-0x123456789ABCDE, 0xF123456789ABCDEF, 0x100000005, -1099511627776.0, 9223372036854775808.0f);
@@ -268,6 +270,135 @@ internal static class LlvmCodegenTests
         UpdateCounters(ref counters);
         if (counters.First != 2 || counters.Second != 3)
             throw new Exception("Incorrect atomic field access");
+    }
+
+    // NAOT-LLVM: 64-bit atomics on 32-bit targets must not tear between the two halves of the value, also
+    // under contention, and must work on the 4-byte aligned fields of x86 heap objects.
+    private sealed class LongHolder
+    {
+        public int Padding;
+        public long Value;
+    }
+
+    private static long s_atomic64;
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static unsafe void TestAtomics64(long step)
+    {
+        LongHolder holder = new LongHolder();
+        long local = 0;
+        long[] array = new long[3];
+        CheckAtomics64(ref s_atomic64, step);
+        CheckAtomics64(ref holder.Value, step);
+        CheckAtomics64(ref local, step);
+        CheckAtomics64(ref array[1], step);
+
+        // x86 aligns heap objects only to 4 bytes, so 8-byte fields may be misaligned. Its atomics accept
+        // any address, like the RyuJIT-compiled code does.
+        if (RuntimeInformation.ProcessArchitecture == Architecture.X86)
+        {
+            byte* buffer = stackalloc byte[32];
+            long* misaligned = (long*)((((nint)buffer + 7) & ~7) + 4);
+            CheckAtomics64(ref *misaligned, step);
+            int* misalignedInt = (int*)((nint)buffer + 18);
+            *misalignedInt = 1;
+            if (Interlocked.CompareExchange(ref *misalignedInt, 2, 1) != 1 || Interlocked.Add(ref *misalignedInt, 3) != 5)
+                throw new Exception("Incorrect misaligned 32-bit atomic operation");
+        }
+
+#if !CODEGEN_WASM || WASM_THREADS
+        // Each thread adds a value with both halves set. A torn update shows as unequal halves.
+        s_atomic64 = 0;
+        holder.Value = 0;
+        const int ThreadCount = 4, Iterations = 20000;
+        Thread[] threads = new Thread[ThreadCount];
+        for (int i = 0; i < ThreadCount; i++)
+        {
+            threads[i] = new Thread(() =>
+            {
+                for (int j = 0; j < Iterations; j++)
+                {
+                    Interlocked.Add(ref s_atomic64, step);
+                    long expected;
+                    do
+                    {
+                        expected = Volatile.Read(ref holder.Value);
+                    }
+                    while (Interlocked.CompareExchange(ref holder.Value, expected + step, expected) != expected);
+                    long observed = Interlocked.Read(ref s_atomic64);
+                    if ((int)observed != (int)(observed >> 32))
+                        throw new Exception("Torn 64-bit atomic read");
+                }
+            });
+            threads[i].Start();
+        }
+        foreach (Thread thread in threads)
+            thread.Join();
+
+        if (s_atomic64 != step * ThreadCount * Iterations || holder.Value != step * ThreadCount * Iterations)
+            throw new Exception("Lost 64-bit atomic update");
+#endif
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void CheckAtomics64(ref long location, long step)
+    {
+        location = -1;
+        if (Interlocked.Increment(ref location) != 0 || Interlocked.Add(ref location, step) != step ||
+            Interlocked.Decrement(ref location) != step - 1 || Interlocked.Exchange(ref location, step << 20) != step - 1 ||
+            Interlocked.CompareExchange(ref location, 5, step) != step << 20 ||
+            Interlocked.CompareExchange(ref location, -step, step << 20) != step << 20 || Interlocked.Read(ref location) != -step ||
+            Interlocked.And(ref location, 0x7FFF_FFFF_0000_FFFF) != -step || Interlocked.Or(ref location, 1L << 40) != (-step & 0x7FFF_FFFF_0000_FFFF) ||
+            Volatile.Read(ref location) != ((-step & 0x7FFF_FFFF_0000_FFFF) | (1L << 40)))
+            throw new Exception("Incorrect 64-bit atomic operation");
+
+        Volatile.Write(ref location, long.MinValue + step);
+        ulong unsigned = Interlocked.Exchange(ref Unsafe.As<long, ulong>(ref location), ulong.MaxValue);
+        if (unsigned != (ulong)(long.MinValue + step) || Interlocked.Increment(ref location) != 0)
+            throw new Exception("Incorrect unsigned 64-bit atomic operation");
+    }
+
+    // NAOT-LLVM: Shared generic code is called through fat function pointers, tagged with a low bit
+    // on native targets. Generic virtual methods resolve to such pointers at run time.
+    private abstract class GenericVirtualBase
+    {
+        public abstract string Describe<T>(T value);
+    }
+
+    private sealed class GenericVirtualDerived : GenericVirtualBase
+    {
+        public override string Describe<T>(T value) => Kind<T>() + ":" + value;
+    }
+
+    private interface IGenericVirtual
+    {
+        int Count<T>(T[] values);
+    }
+
+    private sealed class GenericVirtualImpl : IGenericVirtual
+    {
+        public int Count<T>(T[] values) => values.Length;
+    }
+
+    private static string Kind<T>() => typeof(T) == typeof(string) ? "S" : typeof(T) == typeof(long) ? "L" : "O";
+
+    private static string DescribeShared<T>(T value) => Kind<T>() + "=" + value;
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static unsafe void TestGenericVirtualMethods()
+    {
+        GenericVirtualBase described = new GenericVirtualDerived();
+        IGenericVirtual counter = new GenericVirtualImpl();
+        if (described.Describe("a") != "S:a" || described.Describe(42L) != "L:42" || described.Describe<object>("o") != "O:o" ||
+            counter.Count(new string[3]) != 3 || counter.Count(new object[] { 1, 2 }) != 2 || counter.Count(new int[1]) != 1)
+            throw new Exception("Incorrect generic virtual method call");
+
+        // A fat function pointer constant carries its tag in the reference to the symbol.
+        Func<string, string> virtualDelegate = described.Describe<string>;
+        Func<object, string> sharedDelegate = DescribeShared<object>;
+        delegate*<string, string> sharedPointer = &DescribeShared<string>;
+        if (virtualDelegate("b") != "S:b" || sharedDelegate("c") != "O=c" || sharedPointer("d") != "S=d")
+            throw new Exception("Incorrect call through a fat function pointer");
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]

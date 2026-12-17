@@ -88,6 +88,7 @@ enum EEApiId
     EEAI_GetStackTraceIpForCallSite,
     EEAI_GetJitTestInfo,
     EEAI_GetNativeCallInfo,
+    EEAI_GetSymbolOffset,
     EEAI_Count
 };
 

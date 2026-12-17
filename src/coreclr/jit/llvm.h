@@ -468,6 +468,7 @@ private:
     bool GetSignatureForMethodSymbol(CORINFO_GENERIC_HANDLE symbolHandle, CORINFO_SIG_INFO* pSig,
                                      CorInfoCallConvExtension* convention);
     void AddCodeReloc(void* handle);
+    int GetSymbolOffset(void* handle);
     static bool isVectorCall(CorInfoCallConvExtension convention)
     {
         return convention == static_cast<CorInfoCallConvExtension>(CORINFO_LLVM_VECTORCALL);
@@ -765,6 +766,11 @@ private:
     void emitNullCheckForAddress(GenTree* addr, Value* addrValue DEBUGARG(GenTree* indir));
     bool isAddressNullOrValid(GenTree* addr);
     void emitAlignmentCheckForAddress(GenTree* addr, Value* addrValue, unsigned alignment DEBUGARG(GenTree* indir));
+    Value* emitAtomicForAddress(GenTree*                             addr,
+                                Value*                               addrValue,
+                                unsigned                             size,
+                                llvm::function_ref<Value*(llvm::Align)> emitAtomic DEBUGARG(GenTree* node));
+    bool atomicsAcceptMisalignedAddresses() const;
     bool isAddressAligned(GenTree* addr, unsigned alignment);
 
     Value* consumeInitVal(GenTree* initVal, uint8_t* pValue);

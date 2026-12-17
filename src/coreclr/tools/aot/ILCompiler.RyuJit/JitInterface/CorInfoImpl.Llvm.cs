@@ -40,6 +40,14 @@ namespace Internal.JitInterface
             _this._codeRelocs.Add(new Relocation(RelocType.IMAGE_REL_BASED_REL32, 0, node));
         }
 
+        // The offset to add to the symbol's address, like the addend of a relocation to it (e. g. the tag of a fat function pointer).
+        [UnmanagedCallersOnly]
+        public static int getSymbolOffset(IntPtr thisHandle, void* handle)
+        {
+            var _this = GetThis(thisHandle);
+            return ((ISymbolNode)_this.HandleToObject(handle)).Offset;
+        }
+
         // So the char* in cpp is terminated.
         private static byte[] AppendNullByte(ReadOnlySpan<byte> inputArray)
         {
@@ -637,6 +645,7 @@ namespace Internal.JitInterface
             jitImports[(int)EEApiId.EEAI_GetStackTraceIpForCallSite] = (delegate* unmanaged<IntPtr, uint, uint*, IntPtr>)&getStackTraceIpForCallSite;
             jitImports[(int)EEApiId.EEAI_GetJitTestInfo] = (delegate* unmanaged<IntPtr, CorInfoLlvmJitTestKind, CORINFO_LLVM_JIT_TEST_INFO*, void>)&getJitTestInfo;
             jitImports[(int)EEApiId.EEAI_GetNativeCallInfo] = (delegate* unmanaged<IntPtr, CORINFO_METHOD_STRUCT_*, CORINFO_SIG_INFO*, int*, int>)&getNativeCallInfo;
+            jitImports[(int)EEApiId.EEAI_GetSymbolOffset] = (delegate* unmanaged<IntPtr, void*, int>)&getSymbolOffset;
             jitImports[(int)EEApiId.EEAI_Count] = (void*)0x1234;
 
 #if DEBUG
