@@ -31,8 +31,11 @@ set(CMAKE_ASM_COMPILER "${PSP_O32}/bin/psp-o32-clang")
 execute_process(COMMAND "${PSPDEV}/bin/psp-gcc" -dumpversion OUTPUT_VARIABLE gcc_version OUTPUT_STRIP_TRAILING_WHITESPACE)
 set(cxx_include "${PSPDEV}/psp/include/c++/${gcc_version}")
 set(psp_flags "-isystem ${PSP_O32}/psp/sdk/include")
-set(CMAKE_C_FLAGS_INIT "${psp_flags}")
-set(CMAKE_CXX_FLAGS_INIT "${psp_flags} -nostdinc++ -isystem ${cxx_include} -isystem ${cxx_include}/psp")
+# pthread-embedded takes the deadlines of condition variables on CLOCK_REALTIME, whatever clock the condition has
+# (see gc/console/consolethread.h).
+set(psp_code_flags "${psp_flags} -DCONSOLE_COND_CLOCK=CLOCK_REALTIME")
+set(CMAKE_C_FLAGS_INIT "${psp_code_flags}")
+set(CMAKE_CXX_FLAGS_INIT "${psp_code_flags} -nostdinc++ -isystem ${cxx_include} -isystem ${cxx_include}/psp")
 set(CMAKE_ASM_FLAGS_INIT "${psp_flags}")
 
 set(CMAKE_C_LINK_EXECUTABLE "${PSP_O32}/bin/psp-o32-link <LINK_FLAGS> <OBJECTS> -o <TARGET> <LINK_LIBRARIES>")
