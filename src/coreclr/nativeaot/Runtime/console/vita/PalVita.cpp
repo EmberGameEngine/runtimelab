@@ -26,6 +26,14 @@ void PalConsoleAttachThread()
         PalPrintFatalError("Managed code can only run on threads of the user cores.\n");
         RhFailFast();
     }
+
+    // The barrier only preempts a thread with a priority number above its own (a lower priority). A thread at
+    // the barrier's priority or above would not be ordered, so its stores could stay invisible to the GC.
+    if (sceKernelGetThreadCurrentPriority() <= MINIPAL_VITA_BARRIER_PRIORITY)
+    {
+        PalPrintFatalError("Managed code can only run on threads with a lower priority than the memory barrier threads: use a priority number above 64.\n");
+        RhFailFast();
+    }
 }
 
 bool PalConsoleGetStackBounds(void** stackLow, void** stackHigh)

@@ -102,7 +102,7 @@ The host is a regular VitaSDK application that calls the managed exports.
 - Set `sceUserMainThreadStackSize` to a real stack size, for example 256 KB. The runtime gives each thread a shadow stack of the same size as its native stack and checks managed code against both. Threads that run managed code need a real stack too; the default of pthread-embedded is 32 KB.
 - Size the memory blocks. newlib's heap, where the runtime allocates its native objects, is a block of `_newlib_heap_size_user` bytes (128 MB by default). The runtime allocates a second block of `_nativeaot_memory_size` bytes (64 MB by default) at startup for the GC heap, the shadow stacks and the frozen objects of the managed libraries. Define either as an `unsigned int` in the host to change it. The system backs both blocks in full from startup.
 - Run managed code on the three user cores. The runtime stops the process when a thread on the system core calls into managed code.
-- Give threads that run managed code a lower priority than 64, the highest user priority (a higher number; pthreads default to 160). See [Threads](#threads).
+- Give threads that run managed code a priority number above 64 (a lower priority than the memory barrier threads, see [Threads](#threads)). The runtime stops the process when a thread with priority 64 or a lower number calls into managed code.
 - A thread that has run managed code may exit if it is a pthread. A thread made with `sceKernelCreateThread` must never exit afterwards: it does not run the thread-specific destructors, so the runtime is not told when it exits, and the next GC would read the freed thread.
 
 ## Memory
@@ -113,7 +113,17 @@ The GC sees the block as all of the physical memory, so its memory load is the c
 
 ## Threads
 
-The Cortex-A9 orders memory weakly, and the runtime needs a process-wide memory barrier to suspend threads for the GC. The PS Vita can neither interrupt the threads of a process nor change the protection of its memory, which other systems use for this. Instead, the runtime starts a thread on each user core at the highest user priority (64). A barrier wakes the three and waits for them: each preempts the thread on its core, and the context switch orders the memory accesses of that thread. So, unlike on Horizon, managed code can run on all user cores. A thread at priority 64 is not preempted, though, so the barrier waits until it blocks. If it busy-waits for the thread that runs the barrier, for example for a lock that the GC holds while it suspends the threads, the process hangs.
+The Cortex-A9 orders memory weakly, and the runtime needs a process-wide memory barrier to suspend threads for the GC. The PS Vita can neither interrupt the threads of a process nor change the protection of its memory, which other systems use for this. Instead, the runtime starts a thread on each user core at the highest user priority (64). A barrier wakes the three and waits for them: each preempts the thread on its core, and the context switch orders the memory accesses of that thread. So, unlike on Horizon, managed code can run on all user cores. A thread at priority 64 or a higher one is not preempted, though, so its stores would not be ordered and the barrier would wait until it blocks.
+
+On the PS Vita a lower number is a higher priority, and user threads have 64 to 191. A thread can only run managed code if its priority number is above 64: the runtime checks `sceKernelGetThreadCurrentPriority()` when a thread attaches, and stops the process with a message if the thread would not be preempted. The threads of the runtime have a priority that passes:
+
+| Thread | Priority |
+| --- | --- |
+| Memory barrier threads, one per user core | 64 |
+| The finalizer and other background work (`PalStartBackgroundWork`) | 159 |
+| Threads created by `System.Threading.Thread` and the thread pool (`SystemNative_CreateThread`) | 159 |
+
+The last two are pthreads that do not set a priority, and pthread-embedded maps its default scheduling priority (160) to 159 in the Vita's scale. Threads that the host creates with `sceKernelCreateThread` have the priority that the host passes. A host thread that calls into managed code must have a number above 64, which includes the main thread: if the host changed its priority to 64 or lower, the runtime stops at the first call.
 
 pthread-embedded runs the thread-specific destructors when a pthread exits, so the runtime detaches a pthread that exits.
 
