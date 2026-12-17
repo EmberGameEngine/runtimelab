@@ -23,6 +23,7 @@
 #   library-tests-wasi-threads  after target-wasi-threads and host-linux: System.Threading.Tests with threads
 #   native-windows          after host-windows: the win-x64 native LLVM runtime packages and smoke tests;
 #                           on pull requests only when the native LLVM code changed (see build-id)
+#   native-linux            after host-linux: the same for linux-x64
 #   publish                 after target, the host jobs and the smoke tests (not the runtime tests);
 #                           for a tag also the GitHub release
 #
@@ -584,6 +585,74 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: logs-native-windows
+          path: |
+            artifacts/log/**
+            artifacts/naot-llvm-*/**/*.binlog
+          retention-days: 7
+
+  # The linux-x64 equivalent of native-windows: the LLVM runtime flavor, its package and the native smoke tests,
+  # with the compiler of host-linux. Built on the runner itself rather than in the cross-compilation container:
+  # the tests need a clang matching the JIT's LLVM bitcode version, and the packages are not published.
+  native-linux:
+    name: linux-x64 native LLVM
+    needs: [build-id, host-linux]
+    if: >-
+      !cancelled() && needs.build-id.outputs.native == 'true' &&
+      (needs.host-linux.result == 'success' || needs.build-id.outputs.host-linux-run != '')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    env:
+      OFFICIAL_BUILD_ID: ${{ needs.build-id.outputs.id }}
+      VERSION_ARG: ${{ needs.build-id.outputs.version-arg }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: ilc-linux-x64
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.build-id.outputs.host-linux-run || github.run_id }}
+          path: ${{ runner.temp }}/ilc
+
+      - name: Extract the compiler
+        run: tar -xf "$RUNNER_TEMP/ilc/ilc.tar"
+
+      - name: Install clang matching the JIT's LLVM bitcode version
+        run: ./eng/pipelines/runtimelab/install-native-llvm-tools.sh
+
+      - name: Build and pack the LLVM runtime
+        run: |
+          set -euo pipefail
+          for subset in libs clr.nativeaotruntime+clr.nativeaotlibs+nativeaot.build nativeaot.packages; do
+            properties="/p:OfficialBuildId=$OFFICIAL_BUILD_ID"
+            if [ "$subset" != libs ]; then properties="$properties /p:NativeAotLlvm=true"; fi
+            ./build.sh "$subset" -a x64 -c "$BUILD_CONFIG" $properties $VERSION_ARG
+          done
+
+      - name: Publish and run an application from the native packages
+        shell: pwsh
+        run: ./eng/pipelines/runtimelab/test-packages.ps1 -TargetOS linux -Config $env:BUILD_CONFIG
+
+      - name: Test runtime async
+        shell: pwsh
+        run: |
+          ./eng/pipelines/runtimelab/test-packages.ps1 -TargetOS linux -Config $env:BUILD_CONFIG -Test runtime-async-test -AppConfig Debug
+          ./eng/pipelines/runtimelab/test-packages.ps1 -TargetOS linux -Config $env:BUILD_CONFIG -Test runtime-async-test -AppConfig Release -GcStress
+
+      - name: Run the native LLVM smoke tests
+        shell: pwsh
+        run: ./eng/pipelines/runtimelab/test-native.ps1 -Config $env:BUILD_CONFIG
+
+      - name: Upload the logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: logs-native-linux
           path: |
             artifacts/log/**
             artifacts/naot-llvm-*/**/*.binlog
