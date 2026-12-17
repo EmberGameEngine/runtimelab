@@ -11,6 +11,8 @@ using Debug = System.Diagnostics.Debug;
 
 namespace ILCompiler.DependencyAnalysis
 {
+    // TODO-LLVM: a swapped copy of RVA data; remove once the JIT-EE interface or ILC provides array data in the target
+    // byte order. See issue #395.
     /// <summary>
     /// The RVA data of a field that initializes an array or a span on a big-endian target. IL data of primitive
     /// arrays and spans is little-endian, so this copy has the bytes of each element reversed.

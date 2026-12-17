@@ -402,6 +402,8 @@ GenTree* Compiler::impUtf16StringComparison(StringComparisonKind kind, CORINFO_S
     const int  argsCount = sig->numArgs + (isStatic ? 0 : 1);
 
 #ifdef TARGET_LLVM
+    // TODO-LLVM: skips the unrolling on big-endian targets; remove once the JIT supports a target byte order that
+    // differs from the host. See issue #394.
     // NAOT-LLVM: the unrolled compares build their constants from host-order characters.
     if (JitConfig.JitBigEndian() != 0)
     {
@@ -576,6 +578,8 @@ GenTree* Compiler::impUtf16SpanComparison(StringComparisonKind kind, CORINFO_SIG
     const int  argsCount = sig->numArgs + (isStatic ? 0 : 1);
 
 #ifdef TARGET_LLVM
+    // TODO-LLVM: skips the unrolling on big-endian targets; remove once the JIT supports a target byte order that
+    // differs from the host. See issue #394.
     // NAOT-LLVM: the unrolled compares build their constants from host-order characters.
     if (JitConfig.JitBigEndian() != 0)
     {

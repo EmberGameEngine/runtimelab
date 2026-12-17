@@ -213,6 +213,8 @@ namespace Internal.TypeSystem
             get;
         }
 
+        // TODO-LLVM: a byte order flag next to the architecture; remove once ILC and the type system support big-endian
+        // targets. See issue #395.
         /// <summary>
         /// Gets a value indicating whether the target stores multi-byte values little-endian. NAOT-LLVM: a big-endian
         /// target ("armeb") lays out data like 32-bit ARM, so LLVM can compile the code for another big-endian CPU.

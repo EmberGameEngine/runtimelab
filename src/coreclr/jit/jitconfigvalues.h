@@ -922,6 +922,8 @@ RELEASE_CONFIG_INTEGER(JitFatPointerMask, "JitFatPointerMask", 2)
 RELEASE_CONFIG_INTEGER(JitOrderedVolatile, "JitOrderedVolatile", 0)
 // Poll for a GC suspension on every loop back edge, for threads that cannot be hijacked.
 RELEASE_CONFIG_INTEGER(JitGcPollLoops, "JitGcPollLoops", 0)
+// TODO-LLVM: a run-time switch for the target byte order; remove once the JIT supports a target byte order that differs
+// from the host. See issue #394.
 // NAOT-LLVM: the target is big-endian: the host-built JIT must not assume host byte order for target data.
 RELEASE_CONFIG_INTEGER(JitBigEndian, "JitBigEndian", 0)
 

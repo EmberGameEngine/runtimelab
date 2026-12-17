@@ -93,6 +93,8 @@ namespace ILCompiler.DependencyAnalysis
                 {
                     currentOwningType = entry.OwningTypeHandle;
                     command |= StackTraceDataCommand.UpdateOwningType;
+                    // TODO-LLVM: a little-endian emit on big-endian targets; remove once ILC and the type system
+                    // support big-endian targets. See issue #395.
                     // NAOT-LLVM: read by NativePrimitiveDecoder.ReadUInt32, which is little-endian on every target.
                     objData.EmitLittleEndianUInt((uint)currentOwningType);
                 }

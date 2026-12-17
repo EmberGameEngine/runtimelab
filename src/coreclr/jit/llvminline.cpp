@@ -213,6 +213,8 @@ class RuntimeHelpers
             ir.CreateCondBr(ir.CreateICmpULE(count, llvm::ConstantInt::get(sizeType, TARGET_POINTER_SIZE == 8 ? INT32_MAX : 0x10000)),
                             valid, slow);
             ir.SetInsertPoint(valid);
+            // TODO-LLVM: reads the component size through the flags word; remove once the GC and MethodTable layout
+            // support big-endian targets. See issue #396.
             // The component size is the low half of m_uFlags, which a big-endian target stores second.
             Value* flags = ir.CreateLoad(ir.getInt32Ty(), offset(mt, MethodTable_m_uFlags));
             Value* component = ir.CreateTrunc(flags, ir.getInt16Ty());
@@ -307,6 +309,8 @@ class RuntimeHelpers
         Value* cardByte = ir.CreateLShr(ir.CreatePtrToInt(dst, sizeType), Offset_LOG2_CLUMP_SIZE);
         if (JitConfig.JitBigEndian() != 0)
         {
+            // TODO-LLVM: swaps the card byte within its word; remove once the GC and MethodTable layout support big-
+            // endian targets. See issue #396.
             // The GC reads the card table as uint32_t words with the first card in bit 0, so a
             // big-endian target keeps the card bytes of each word in reverse order.
             cardByte = ir.CreateXor(cardByte, sizeof(uint32_t) - 1);

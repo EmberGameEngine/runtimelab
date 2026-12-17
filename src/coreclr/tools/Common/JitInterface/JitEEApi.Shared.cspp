@@ -89,6 +89,8 @@ enum EEApiId
     EEAI_GetJitTestInfo,
     EEAI_GetNativeCallInfo,
     EEAI_GetSymbolOffset,
+    // TODO-LLVM: swapped array data for big-endian targets; remove once the JIT-EE interface or ILC provides array data
+    // in the target byte order. See issue #395.
     EEAI_GetArrayInitializationData,
     EEAI_Count
 };

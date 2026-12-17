@@ -84,6 +84,8 @@ namespace ILCompiler.DependencyAnalysis
             _data.Add(emit);
         }
 
+        // TODO-LLVM: emits in the target byte order; remove once ILC and the type system support big-endian targets.
+        // See issue #395.
         // NAOT-LLVM: multi-byte values are written in the byte order of the target (here, in EmitLong and in the
         // reservations below), which is big-endian for "armeb".
         private void WriteInt16(Span<byte> destination, short value)
@@ -187,6 +189,8 @@ namespace ILCompiler.DependencyAnalysis
             }
         }
 
+        // TODO-LLVM: little-endian emits for NativeFormat on big-endian targets; remove once ILC and the type system
+        // support big-endian targets. See issue #395.
         // NAOT-LLVM: for the parts of compressed (NativeFormat) streams that are fixed-width: the format is little-endian.
         public void EmitLittleEndianUInt(uint emit)
         {

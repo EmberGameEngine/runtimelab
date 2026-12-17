@@ -185,6 +185,8 @@ namespace Internal.JitInterface
             return sig?.LlvmFixedArgumentCount ?? -1;
         }
 
+        // TODO-LLVM: swapped array data through a fork EE API; remove once the JIT-EE interface or ILC provides array
+        // data in the target byte order. See issue #395.
         // The Jit calls this instead of getArrayInitializationData for a big-endian target: IL data is
         // little-endian, so the target gets a copy with the bytes of each element reversed.
         [UnmanagedCallersOnly]

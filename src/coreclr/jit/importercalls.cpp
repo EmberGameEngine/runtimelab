@@ -3132,6 +3132,8 @@ GenTree* Compiler::impInitializeArrayIntrinsic(CORINFO_SIG_INFO* sig)
 
 #ifdef TARGET_LLVM
     // NAOT-LLVM: a big-endian target needs the data in its byte order, which depends on the element size.
+    // TODO-LLVM: asks ILC for swapped array data through a fork EE API; remove once the JIT-EE interface or ILC
+    // provides array data in the target byte order. See issue #395.
     void* initData = m_llvm->GetArrayInitializationData(fieldToken, size.Value(), elemSize.Value());
 #else
     void* initData = info.compCompHnd->getArrayInitializationData(fieldToken, size.Value());
@@ -3248,6 +3250,8 @@ GenTree* Compiler::impCreateSpanIntrinsic(CORINFO_SIG_INFO* sig)
 
 #ifdef TARGET_LLVM
     // NAOT-LLVM: a big-endian target needs the data in its byte order, which depends on the element size.
+    // TODO-LLVM: asks ILC for swapped array data through a fork EE API; remove once the JIT-EE interface or ILC
+    // provides array data in the target byte order. See issue #395.
     void* data = m_llvm->GetArrayInitializationData(fieldToken, totalFieldSize, targetElemSize);
 #else
     void* data = info.compCompHnd->getArrayInitializationData(fieldToken, totalFieldSize);
@@ -3268,6 +3272,8 @@ GenTree* Compiler::impCreateSpanIntrinsic(CORINFO_SIG_INFO* sig)
     FieldSeq* fldSeq =
         GetFieldSeqStore()->Create(fieldToken, (ssize_t)data, FieldSeq::FieldKind::SimpleStaticKnownAddress);
 #ifdef TARGET_LLVM
+    // TODO-LLVM: no load folding from swapped array data; remove once the JIT-EE interface or ILC provides array data
+    // in the target byte order. See issue #395.
     // NAOT-LLVM: a big-endian target gets a swapped copy of the data, so the field's content cannot be used to fold loads.
     if ((JitConfig.JitBigEndian() != 0) && (targetElemSize > 1))
     {

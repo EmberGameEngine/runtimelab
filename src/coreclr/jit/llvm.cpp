@@ -87,6 +87,8 @@ unsigned Compiler::GetHfaCount(CORINFO_CLASS_HANDLE hClass) { return 0; }
 //   so on a big-endian target the bytes of a number are reversed for the
 //   host. Object handles are host values and vectors stay byte images.
 //
+// TODO-LLVM: swaps constants read from target memory into host order; remove once the JIT supports a target byte order
+// that differs from the host. See issue #394.
 void Compiler::gtTargetToHostOrder(var_types type, uint8_t* value)
 {
     if ((JitConfig.JitBigEndian() != 0) && varTypeIsArithmetic(type))
@@ -882,6 +884,8 @@ bool Llvm::IsVirtualUnwindFrameVisible()
 //    IL data is little-endian, so a big-endian target gets a copy with the
 //    bytes of each element reversed.
 //
+// TODO-LLVM: a fork EE API for swapped array data; remove once the JIT-EE interface or ILC provides array data in the
+// target byte order. See issue #395.
 void* Llvm::GetArrayInitializationData(CORINFO_FIELD_HANDLE field, unsigned size, unsigned elementSize)
 {
     if (JitConfig.JitBigEndian() == 0)

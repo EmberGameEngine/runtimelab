@@ -21,6 +21,8 @@ namespace ILCompiler.DependencyAnalysis
         // The list of the thunk pools for the runtime (see "LlvmThunkPoolNode" in ILCompiler.LLVM). Not used by the scanner.
         protected virtual LlvmThunkPoolDirectoryNodeBase CreateLlvmThunkPoolDirectoryNode() => null;
 
+        // TODO-LLVM: a swapped copy of RVA data per element size; remove once the JIT-EE interface or ILC provides
+        // array data in the target byte order. See issue #395.
         private readonly NodeCache<(EcmaField Field, int ElementSize), SwappedFieldRvaDataNode> _swappedFieldRvaDataBlobs =
             new NodeCache<(EcmaField Field, int ElementSize), SwappedFieldRvaDataNode>(key => new SwappedFieldRvaDataNode(key.Field, key.ElementSize));
 

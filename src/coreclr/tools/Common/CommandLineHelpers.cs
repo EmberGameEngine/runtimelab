@@ -115,6 +115,8 @@ namespace System.CommandLine
                 {
                     "x86" => TargetArchitecture.X86,
                     "x64" => TargetArchitecture.X64,
+                    // TODO-LLVM: "armeb" is ARM plus a byte order flag; remove once ILC and the type system support
+                    // big-endian targets. See issue #395.
                     "arm" or "armel" or "armeb" => TargetArchitecture.ARM, // NAOT-LLVM: armeb, see IsBigEndianArchitecture
                     "arm64" => TargetArchitecture.ARM64,
                     "wasm" => TargetArchitecture.Wasm32,
@@ -125,6 +127,8 @@ namespace System.CommandLine
             }
         }
 
+        // TODO-LLVM: the byte order comes from the architecture token; remove once ILC and the type system support big-
+        // endian targets. See issue #395.
         // NAOT-LLVM: "armeb" lays out data like 32-bit ARM, in big-endian order (see TargetDetails.IsLittleEndian).
         public static bool IsBigEndianArchitecture(string targetArchitectureToken) =>
             string.Equals(targetArchitectureToken, "armeb", StringComparison.OrdinalIgnoreCase);

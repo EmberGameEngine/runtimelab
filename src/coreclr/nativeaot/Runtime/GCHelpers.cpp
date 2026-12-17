@@ -149,6 +149,8 @@ bool InitializeGC()
 
 void MethodTable::InitializeAsGcFreeType()
 {
+    // TODO-LLVM: writes the component size through the flags word; remove once the GC and MethodTable layout support
+    // big-endian targets. See issue #396.
     // NAOT-LLVM: the component size (1) is the low half of m_uFlags, in either byte order.
     m_uFlags = ParameterizedEEType | HasComponentSizeFlag | 1;
     m_uBaseSize = sizeof(Array) + SYNC_BLOCK_SKEW;

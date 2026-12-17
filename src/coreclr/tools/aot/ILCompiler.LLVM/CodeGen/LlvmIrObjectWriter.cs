@@ -387,6 +387,8 @@ namespace ILCompiler.ObjectWriter
 
                 AppendBytes(types, values, bytes, position, reloc.Offset - position);
 
+                // TODO-LLVM: reads addends in the target byte order; remove once ILC and the type system support big-
+                // endian targets. See issue #395.
                 // ObjectDataBuilder wrote the addend in the byte order of the target.
                 long addend = size == 8 ? ReadInt64(bytes.AsSpan(reloc.Offset, size)) : ReadInt32(bytes.AsSpan(reloc.Offset, size));
 
@@ -472,6 +474,8 @@ namespace ILCompiler.ObjectWriter
             _body.Append('\n');
         }
 
+        // TODO-LLVM: reads and writes in the target byte order; remove once ILC and the type system support big-endian
+        // targets. See issue #395.
         private int ReadInt32(ReadOnlySpan<byte> source) =>
             _factory.Target.IsLittleEndian ? BinaryPrimitives.ReadInt32LittleEndian(source) : BinaryPrimitives.ReadInt32BigEndian(source);
 

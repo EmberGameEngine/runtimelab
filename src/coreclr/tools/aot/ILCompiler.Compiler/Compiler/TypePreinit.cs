@@ -37,6 +37,8 @@ namespace ILCompiler
     // would (see ByteOrderScope).
     public class TypePreinit
     {
+        // TODO-LLVM: a thread-static byte order for the interpreter; remove once ILC and the type system support big-
+        // endian targets. See issue #395.
         // NAOT-LLVM: ValueTypeValue's conversions have no type at hand, so ScanType sets the byte order of the scanned
         // type's context for the thread that interprets it. Other compilations on other threads are not affected.
         [ThreadStatic]
@@ -1928,6 +1930,8 @@ namespace ILCompiler
             }
         }
 
+        // TODO-LLVM: swaps elements for big-endian targets; remove once ILC and the type system support big-endian
+        // targets. See issue #395.
         // NAOT-LLVM: converts elements between little-endian (IL data, the host) and the order of the target. The swap is
         // its own inverse.
         private static byte[] SwapIfBigEndian(byte[] data, int elementSize, bool bigEndian)
@@ -1957,6 +1961,8 @@ namespace ILCompiler
                         && fieldHandle.Field is Internal.TypeSystem.Ecma.EcmaField ecmaField)
                     {
                         byte[] rvaData = Internal.TypeSystem.Ecma.EcmaFieldExtensions.GetFieldRvaData(ecmaField);
+                        // TODO-LLVM: swaps RVA array data; remove once ILC and the type system support big-endian
+                        // targets. See issue #395.
                         return array.TryInitialize(SwapIfBigEndian(rvaData, ((ArrayType)array.Type).ElementType.GetElementSize().AsInt, !_type.Context.Target.IsLittleEndian)); // NAOT-LLVM
                     }
                     return false;
@@ -1974,6 +1980,8 @@ namespace ILCompiler
                         byte[] rvaData = Internal.TypeSystem.Ecma.EcmaFieldExtensions.GetFieldRvaData(createSpanEcmaField);
                         if (rvaData.Length % elementSize != 0)
                             return false;
+                        // TODO-LLVM: swaps RVA span data; remove once ILC and the type system support big-endian
+                        // targets. See issue #395.
                         rvaData = SwapIfBigEndian(rvaData, elementSize, !_type.Context.Target.IsLittleEndian); // NAOT-LLVM
                         retVal = new SpanValue(elementType, rvaData, 0, rvaData.Length);
                         return true;
@@ -2463,6 +2471,8 @@ namespace ILCompiler
             }
 
             public override sbyte AsSByte() => (sbyte)AsExactByteCount(1)[0];
+            // TODO-LLVM: numbers in the target byte order; remove once ILC and the type system support big-endian
+            // targets. See issue #395.
             // NAOT-LLVM: numbers are stored in the byte order of the target (t_bigEndian).
             public override short AsInt16() => t_bigEndian ? BinaryPrimitives.ReadInt16BigEndian(AsExactByteCount(2)) : BinaryPrimitives.ReadInt16LittleEndian(AsExactByteCount(2));
             public override int AsInt32() => t_bigEndian ? BinaryPrimitives.ReadInt32BigEndian(AsExactByteCount(4)) : BinaryPrimitives.ReadInt32LittleEndian(AsExactByteCount(4));
@@ -2470,6 +2480,8 @@ namespace ILCompiler
             public override float AsSingle() => BitConverter.Int32BitsToSingle(AsInt32());
             public override double AsDouble() => BitConverter.Int64BitsToDouble(AsInt64());
             public static ValueTypeValue FromSByte(sbyte value) => new ValueTypeValue(new byte[1] { (byte)value });
+            // TODO-LLVM: numbers in the target byte order; remove once ILC and the type system support big-endian
+            // targets. See issue #395.
             // NAOT-LLVM: numbers are stored in the byte order of the target (t_bigEndian).
             public static ValueTypeValue FromInt16(short value) => new ValueTypeValue(SwapIfBigEndian(BitConverter.GetBytes(value), sizeof(short), t_bigEndian));
             public static ValueTypeValue FromInt32(int value) => new ValueTypeValue(SwapIfBigEndian(BitConverter.GetBytes(value), sizeof(int), t_bigEndian));
@@ -3528,6 +3540,8 @@ namespace ILCompiler
                     FieldDesc firstCharField = Type.GetField("_firstChar"u8);
                     int startOffset = firstCharField.Offset.AsInt;
                     int length = _value.Length - startOffset - sizeof(char) /* terminating null */;
+                    // TODO-LLVM: string characters in the target byte order; remove once ILC and the type system
+                    // support big-endian targets. See issue #395.
                     return new string(MemoryMarshal.Cast<byte, char>(
                         SwapIfBigEndian(((ReadOnlySpan<byte>)_value).Slice(startOffset, length).ToArray(), sizeof(char), !Type.Context.Target.IsLittleEndian))); // NAOT-LLVM
                 }
@@ -3558,6 +3572,8 @@ namespace ILCompiler
                     && firstCharField.Offset.AsInt == pointerSize + sizeof(int) /* length */);
 
                 value.CopyTo(MemoryMarshal.Cast<byte, char>(((Span<byte>)bytes).Slice(firstCharField.Offset.AsInt)));
+                // TODO-LLVM: string characters in the target byte order; remove once ILC and the type system support
+                // big-endian targets. See issue #395.
                 if (!stringType.Context.Target.IsLittleEndian) // NAOT-LLVM: the characters in the order of the target.
                 {
                     for (int i = firstCharField.Offset.AsInt; i + sizeof(char) <= bytes.Length; i += sizeof(char))

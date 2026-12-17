@@ -3402,6 +3402,8 @@ public:
 
     GenTree* gtNewGenericCon(var_types type, uint8_t* cnsVal);
 
+    // TODO-LLVM: converts constants from target memory to host order; remove once the JIT supports a target byte order
+    // that differs from the host. See issue #394.
 #ifdef TARGET_LLVM
     // NAOT-LLVM: constants read from target memory are in the target's byte order (see llvm.cpp).
     static void gtTargetToHostOrder(var_types type, uint8_t* value);

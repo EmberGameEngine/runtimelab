@@ -51,6 +51,8 @@ namespace ILCompiler
                 _ryujitOptions = [.. _ryujitOptions, new("JitGcPollLoops", "1"), new("JitOrderedVolatile", "1")];
             }
             _ryujitOptions = [.. _ryujitOptions, new("JitFatPointerMask", (_context.Target.Architecture == TargetArchitecture.Wasm32 ? 1 << 31 : 2).ToString("X"))];
+            // TODO-LLVM: tells the JIT the byte order through a run-time switch; remove once the JIT supports a target
+            // byte order that differs from the host. See issue #394.
             // The Jit runs on a little-endian host: constants it builds from bytes must be read in target order.
             if (!_context.Target.IsLittleEndian)
             {

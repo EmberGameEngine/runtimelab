@@ -2489,6 +2489,8 @@ namespace Internal.JitInterface
                 if (valueOffset >= strDataOffset && (long)frozenStr.Data.Length * 2 >= (valueOffset - strDataOffset) + bufferSize)
                 {
                     int offset = valueOffset - strDataOffset;
+                    // TODO-LLVM: string content in the target byte order; remove once ILC and the type system support
+                    // big-endian targets. See issue #395.
                     // NAOT-LLVM: copy the characters in the byte order of the target.
                     if (_compilation.TypeSystemContext.Target.IsLittleEndian)
                     {
