@@ -92,7 +92,8 @@
   <ItemGroup Condition="'$(InPlaceRuntime)' == 'true'">
     <!-- NAOT-LLVM: each runtime generates offsets for its own stack and thread layout. -->
     <Compile Include="$(IntermediatesDir)\nativeaot\Runtime\Full\AsmOffsets.cs" Condition="'$(TargetsLlvm)' != 'true'"/>
-    <Compile Include="$(IntermediatesDir.Replace('\ide', ''))\nativeaot\Runtime\Llvm\AsmOffsets.cs" Condition="'$(NativeAotLlvm)' == 'true'"/>
+    <Compile Include="$(IntermediatesDir.Replace('\ide', ''))\nativeaot\Runtime\Llvm\AsmOffsets.cs" Condition="'$(NativeAotLlvm)' == 'true' and '$(NativeAotLlvmAsmOffsets)' == ''"/>
+    <Compile Include="$(NativeAotLlvmAsmOffsets)" Condition="'$(NativeAotLlvm)' == 'true' and '$(NativeAotLlvmAsmOffsets)' != ''"/>
     <Compile Include="$(IntermediatesDir.Replace('\ide', ''))\nativeaot\Runtime\Portable\AsmOffsetsPortable.cs" Condition="'$(TargetsWasm)' == 'true'"/> <!-- its never in \ide\ -->
   </ItemGroup>
   <ItemGroup>
