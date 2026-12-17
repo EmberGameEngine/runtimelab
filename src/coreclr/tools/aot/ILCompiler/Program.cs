@@ -900,8 +900,11 @@ namespace ILCompiler
 
         private T Get<T>(Option<T> option) => _command.Result.GetValue(option);
 
-        private static int Main(string[] args) =>
-            new ILCompilerRootCommand(args)
+        private static int Main(string[] args)
+        {
+            EnableFailFastOnInternalFault(); // NAOT-LLVM
+
+            return new ILCompilerRootCommand(args)
                 .UseVersion()
                 .UseExtendedHelp(ILCompilerRootCommand.PrintExtendedHelp)
                 .Parse(args, new()
@@ -912,5 +915,6 @@ namespace ILCompiler
                 {
                     EnableDefaultExceptionHandler = false
                 });
+        }
     }
 }

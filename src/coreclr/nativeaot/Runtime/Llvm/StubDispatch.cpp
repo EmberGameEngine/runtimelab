@@ -23,7 +23,7 @@ struct DispatchCell
 };
 
 // Looks up the dispatch cache and, on a miss, resolves the target and updates the cell / cache.
-extern "C" PCODE RhpResolveInterfaceMethod(void* pShadowStack, Object* pObject, DispatchCell* pCell);
+extern "C" PCODE F_CALL_CONV RhpResolveInterfaceMethod(void* pShadowStack, Object* pObject, DispatchCell* pCell);
 
 FCIMPL2(PCODE, RhpResolveInterfaceDispatch, Object* pObject, DispatchCell* pCell)
 {
@@ -44,7 +44,11 @@ FCIMPLEND
 // The helper used for resolving the targets of generic virtual methods (CORINFO_HELP_GVMLOOKUP_FOR_SLOT).
 #ifdef _MSC_VER
 // NAOT-LLVM: MSVC does not support symbol aliases; let the linker substitute the resolver instead.
+#ifdef HOST_X86
+#pragma comment(linker, "/alternatename:_RhpDispatchResolve=_RhpResolveInterfaceDispatch")
+#else
 #pragma comment(linker, "/alternatename:RhpDispatchResolve=RhpResolveInterfaceDispatch")
+#endif
 #else
 extern "C" PCODE RhpDispatchResolve(void*, Object*, DispatchCell*) __attribute__((alias ("RhpResolveInterfaceDispatch")));
 #endif

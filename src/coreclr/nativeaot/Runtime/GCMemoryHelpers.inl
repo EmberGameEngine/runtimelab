@@ -170,7 +170,7 @@ extern "C" {
 }
 static const uint32_t INVALIDGCVALUE = 0xcccccccd;
 
-#if defined(TARGET_LLVM) && !defined(TARGET_WASM)
+#ifdef TARGET_LLVM
 #include "Llvm/WriteBarrier.inl" // NAOT-LLVM
 #endif
 
@@ -178,7 +178,7 @@ FORCEINLINE void InlineWriteBarrier(void * dst, void * ref)
 {
     ASSERT(((uint8_t*)dst >= g_lowest_address) && ((uint8_t*)dst < g_highest_address))
 
-#if defined(TARGET_LLVM) && !defined(TARGET_WASM)
+#ifdef TARGET_LLVM
     LlvmWriteWatchBarrier(dst); // NAOT-LLVM
 #endif
 
@@ -298,6 +298,9 @@ FORCEINLINE void InlinedBulkWriteBarrier(void* pMemStart, size_t cbMemSize)
 #ifdef FEATURE_USE_SOFTWARE_WRITE_WATCH_FOR_GC_HEAP
     if (g_sw_ww_enabled_for_gc_heap)
     {
+#ifdef FEATURE_WASM_MANAGED_THREADS
+        LlvmWriteWatchFence(); // NAOT-LLVM
+#endif
         SoftwareWriteWatchSetDirtyRegion(pMemStart, cbMemSize);
     }
 #endif // FEATURE_USE_SOFTWARE_WRITE_WATCH_FOR_GC_HEAP
