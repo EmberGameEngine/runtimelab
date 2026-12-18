@@ -127,7 +127,8 @@ class RuntimeHelpers
             {
                 home = &caller->getEntryBlock();
             }
-            // An EH pad must start its block, and a value defined in a funclet cannot be used outside it.
+            // An EH pad has to stay first in its block and a catchswitch block takes no other instruction, so move
+            // up to the nearest dominator that is not a pad. This leaves only the pad's block, not its funclet.
             while (home->isEHPad())
             {
                 home = dominators.getNode(home)->getIDom()->getBlock();
