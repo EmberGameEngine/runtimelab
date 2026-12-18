@@ -1,6 +1,6 @@
 # NativeAOT-LLVM on Wii U
 
-The experimental `wiiu` target builds for Espresso with devkitPPC and WUT. It uses the [Wii big-endian managed layout](nativeaot-llvm-wii.md#big-endian-arm-code-on-powerpc). The PAL uses WUT for stack bounds, thread cleanup, affinity and debug output.
+The experimental `wiiu` target builds for Espresso with devkitPPC and WUT. It uses the [Wii big-endian managed layout](nativeaot-llvm-wii.md#powerpc-code-generation). The PAL uses WUT for stack bounds, thread cleanup, affinity and debug output.
 
 ## Build the SDK
 
@@ -16,13 +16,11 @@ On a clean checkout, run the managed build commands printed by the last step, th
 
 ## Compile and link an application
 
-Use the [Horizon ILC options and initialization assemblies](nativeaot-llvm-horizon.md#compile-and-link-an-application) with `--targetarch:armeb` and `--codegenopt:Target=armebv7-unknown-linux-gnueabihf`. Compile each module into its own object in `managed/`. Link those objects with a WUT host that initializes the runtime and calls the managed entry point.
+Follow the [console object output](nativeaot-llvm-embedded.md#console-object-output) instructions with `--targetarch:powerpc` and `--codegenopt:LlvmConsole=wiiu`. Link the staged objects with a WUT host that initializes the runtime.
 
 ```bash
 SDK=$PWD/artifacts/bin/coreclr/wiiu.arm.Release/aotsdk
-mkdir -p managed
-clang --target=powerpc-unknown-eabi -mcpu=750 -mhard-float -femulated-tls -O2 \
-  -ffunction-sections -fdata-sections -Wno-override-module -c module.bc -o managed/module.o
+
 powerpc-eabi-gcc -specs="$DEVKITPRO/wut/share/wut.specs" -mcpu=750 -meabi -mhard-float \
   -o app.elf host.o managed/*.o "$SDK/libbootstrapperdll.Llvm.o" -L"$SDK" \
   -lRuntime.Llvm -lEmulatedExceptionHandling -lstandalonegc-disabled.Llvm \

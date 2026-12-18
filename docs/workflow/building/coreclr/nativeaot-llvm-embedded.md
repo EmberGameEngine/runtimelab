@@ -48,6 +48,43 @@ The compiler cannot run programs for the platform, and the SDKs declare function
 - **Yielding.** The embedded platforms schedule strictly by priority, and a zero sleep or `sched_yield` only lets threads of the same priority run. `EmbeddedPlatformYield` must let every lower priority run, usually with a 1 ms sleep. The GC and `PalSwitchToThread` yield through it.
 - **Threads.** The embedded platforms do not run the destructors of thread locals. System.Native and the runtime detach the threads that they create when they return. A thread that the host creates must not exit after it has run managed code, except where the platform hooks its exit (Wii, GameCube and Wii U).
 
+## Console object output
+
+Build ILC and the LLVM32 JIT together with LLVM's ARM, Mips and PowerPC backends enabled. Use the [Horizon application options](nativeaot-llvm-horizon.md#compile-and-link-an-application) with the architecture and console from this table. Keep the SDK's managed library build architecture and offsets unchanged.
+
+| `--codegenopt:LlvmConsole=` | `--targetarch:` | LLVM CPU and ABI |
+| --- | --- | --- |
+| `gamecube`, `wii`, `wiiu` | `powerpc` | 750, big-endian EABI |
+| `psp` | `mipsel` | MIPS II, o32, single-float |
+| `horizon` | `arm` | ARM11 MPCore, hard-float |
+| `vita` | `arm` | Cortex-A9, Thumb-2, hard-float |
+
+Use `--codegenopt:ObjectWriter=native -o:app.o` for direct ELF output. The linker inputs are the method and data objects listed in `app.results.txt`. The empty `app.o` is a build marker. To stage the objects for the link examples, start with an empty `managed/` directory and run
+
+```bash
+mkdir -p managed
+while IFS= read -r object; do cp -- "$object" managed/; done < app.results.txt
+```
+
+Omit the writer option for target-specific LLVM bitcode. Use matching CPU, floating-point, TLS and ABI options when compiling it externally. PSP bitcode also needs the SDK shift pass. The native writer runs this pass itself.
+
+PowerPC native entry points and P/Invokes returning 3-, 5-, 6- or 7-byte structs require exact-width integer results that ILC cannot yet represent. Pass these results by pointer.
+
+## SIMD
+
+The LLVM JIT imports selected `Vector128<T>` and 16-byte `Vector<T>` operators. ARM11 uses LLVM packed arithmetic intrinsics and Vita uses LLVM vectors. PowerPC and PSP call minipal helpers by address for instructions unavailable in the stock LLVM backends. Other operations retain their managed implementations.
+
+| Target | Instructions | Operations |
+| --- | --- | --- |
+| `wii`, `gamecube`, `wiiu` | PowerPC paired singles | Float add, subtract and multiply in two pairs |
+| `psp` | Allegrex VFPU | Float add, subtract and multiply in four lanes |
+| `vita` | NEON | Add, subtract and multiply on floats and signed or unsigned 8-, 16- and 32-bit integers |
+| `horizon` | ARM11 packed arithmetic | Wrapping add and subtract on signed or unsigned bytes and halfwords |
+
+Floating-point behavior follows the console vector unit, including its treatment of subnormals. On PowerPC keep GQR0 in its default float format. On PSP the PAL enables VFPU context switching for each attached thread. Native callers must treat C000 and C010 as scratch across managed calls. The helpers have call overhead and have not been benchmarked on hardware.
+
+Run the [managed smoke tests](../../../../src/tests/nativeaot/Embedded/Smoke/README.md) to check lane order, wraparound and fallback behavior. The PowerPC link test also checks the executable for paired-single instructions.
+
 ## Adding a platform
 
 1. Add `eng/native/embedded/<os>.toolchain.cmake` with the compiler, the sysroot and the flags, and the answer for `HAVE_PTHREAD_CONDATTR_SETCLOCK`. Set `NAOT_EMBEDDED_SMALL_GC_SEGMENTS` if the memory of the GC is a few MB.
