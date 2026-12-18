@@ -425,7 +425,7 @@ def main():
         recipe_entries = [replace(method, args=method.args + (None,)) if method.uses_ffr else method for method in entries]
         recipes = recipe_source(recipe_entries, clang.stdout, "Sve")
         recipes = recipes.replace("generate-llvm-avx512.py", "generate-llvm-sve.py", 1)
-        (JIT / "llvmsverecipes.inl").write_text(recipes)
+        (JIT / "llvmsverecipepack.inl").write_text(recipes)
         BOUNDS.write_text(bounds_source(entries))
 
 

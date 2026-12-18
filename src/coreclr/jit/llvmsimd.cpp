@@ -220,10 +220,10 @@ Value* Llvm::tryBuildPlatformIntrinsic(StringRef name, ArrayRef<Value*> args)
             {
                 storage.push_back(isSveFfrEntry(function) ? sveFfrTransfer(_builder) : sveFfrLocal(_builder));
             }
-            result = lowerSve(_builder, name, storage);
+            result = lowerSve(_builder, m_context->IntrinsicRecipes, name, storage);
         }
         else if (triple.isAArch64() && name.starts_with("AdvSimd_"))
-            result = lowerAdvSimd(_builder, name, storage);
+            result = lowerAdvSimd(_builder, m_context->IntrinsicRecipes, name, storage);
         else if (triple.isX86() && name.consume_front("X86Base_"))
             result = lowerX86Base(_builder, name, storage);
         else if (bmi)
@@ -243,7 +243,7 @@ Value* Llvm::tryBuildPlatformIntrinsic(StringRef name, ArrayRef<Value*> args)
                     features += ",+avx512vbmi2";
                 function->addFnAttr("target-features", features);
             }
-            result = lowerAvx512(_builder, name, storage);
+            result = lowerAvx512(_builder, m_context->IntrinsicRecipes, name, storage);
         }
         else if (triple.isAArch64() && name.starts_with("Aes_"))
         {
@@ -289,7 +289,7 @@ Value* Llvm::tryBuildPlatformIntrinsic(StringRef name, ArrayRef<Value*> args)
         {
             Function* function = _builder.GetInsertBlock()->getParent();
             addTargetFeatures(function, name.starts_with("Avx10v1_") ? "+avx10.1" : "+avx10.2");
-            result = lowerAvx10(_builder, name, storage);
+            result = lowerAvx10(_builder, m_context->IntrinsicRecipes, name, storage);
         }
         else if (triple.isX86() && name.starts_with("Fma_"))
         {

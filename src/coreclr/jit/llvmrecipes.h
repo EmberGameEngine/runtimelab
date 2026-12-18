@@ -16,38 +16,37 @@
 #include "llvm/Support/raw_ostream.h"
 #pragma warning(pop)
 
-#include <algorithm>
+#include "llvmrecipepack.h"
+
 #include <iterator>
+#include <string_view>
 
-namespace
-{
-struct IntrinsicRecipeEntry
-{
-    const char* name;
-    unsigned    recipe;
-};
+using IntrinsicRecipeCache = llvm::DenseMap<const char*, std::unique_ptr<llvm::Module>>;
 
-static const IntrinsicRecipeEntry* findIntrinsicRecipe(llvm::ArrayRef<IntrinsicRecipeEntry> entries, llvm::StringRef op)
+static llvm::StringRef toStringRef(std::string_view view)
 {
-    auto entry = std::lower_bound(entries.begin(), entries.end(), op,
-                                  [](const IntrinsicRecipeEntry& entry, llvm::StringRef name) {
-                                      return llvm::StringRef(entry.name) < name;
-                                  });
-    return entry == entries.end() || op != entry->name ? nullptr : entry;
-}
+    return llvm::StringRef(view.data(), view.size());
 }
 
 // Each recipe is a void function over caller-provided storage. Cloning the
-// instructions lets LLVM optimize the operands together with the caller.
-static llvm::Value* emitIntrinsicRecipe(llvm::IRBuilder<>& builder, llvm::StringRef ir, llvm::ArrayRef<llvm::Value*> args)
+// instructions lets LLVM optimize the operands together with the caller. The recipe is parsed the first time that
+// the cache, which belongs to the context of the builder, sees it.
+static llvm::Value* emitIntrinsicRecipe(llvm::IRBuilder<>& builder,
+                                        IntrinsicRecipeCache& cache,
+                                        std::string_view ir,
+                                        llvm::ArrayRef<llvm::Value*> args)
 {
     llvm::LLVMContext& context = builder.getContext();
-    llvm::SMDiagnostic parseError;
-    auto recipeModule = llvm::parseAssemblyString(ir, parseError, context);
+    std::unique_ptr<llvm::Module>& recipeModule = cache[ir.data()];
     if (recipeModule == nullptr)
     {
-        parseError.print("LLVM intrinsic", llvm::errs());
-        return nullptr;
+        llvm::SMDiagnostic parseError;
+        recipeModule = llvm::parseAssemblyString(toStringRef(ir), parseError, context);
+        if (recipeModule == nullptr)
+        {
+            parseError.print("LLVM intrinsic", llvm::errs());
+            return nullptr;
+        }
     }
     llvm::Function* recipe = recipeModule->getFunction("recipe");
     if (recipe->arg_size() != args.size())
