@@ -5,6 +5,15 @@
 #include "llvmconsole.h"
 
 #ifdef FEATURE_LLVM_CONSOLE_OBJECTS
+// LLVM headers trigger these MSVC warnings, as in llvm.h.
+#pragma warning(push)
+#pragma warning(disable : 4005)
+#pragma warning(disable : 4146)
+#pragma warning(disable : 4242)
+#pragma warning(disable : 4244)
+#pragma warning(disable : 4267)
+#pragma warning(disable : 4459)
+#pragma warning(disable : 4702)
 #include "llvm/IR/LegacyPassManager.h"
 #include "llvm/IR/Verifier.h"
 #include "llvm/MC/TargetRegistry.h"
@@ -12,6 +21,7 @@
 #include "llvm/Support/TargetSelect.h"
 #include "llvm/Target/TargetMachine.h"
 #include "../../../eng/embedded/psp/ExpandI64Shifts.h"
+#pragma warning(pop)
 #include <mutex>
 
 static void InitializeConsoleTargets()

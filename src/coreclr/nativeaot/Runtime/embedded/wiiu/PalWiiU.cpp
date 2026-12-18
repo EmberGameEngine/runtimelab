@@ -45,6 +45,8 @@ static void CleanupThread(OSThread* thread, void* stack)
     }
 }
 
+// TODO-LLVM: detaches threads through a WUT cleanup callback because the C library never runs thread-local
+//   destructors; remove once the PAL has a thread-exit notification that does not need them. See issue #429.
 static void HookThreadExit()
 {
     auto previous = OSSetThreadCleanupCallback(OSGetCurrentThread(), CleanupThread);

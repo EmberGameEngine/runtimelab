@@ -3,7 +3,17 @@
 
 #pragma once
 
+// LLVM headers trigger these MSVC warnings, as in llvm.h.
+#pragma warning(push)
+#pragma warning(disable : 4005)
+#pragma warning(disable : 4146)
+#pragma warning(disable : 4242)
+#pragma warning(disable : 4244)
+#pragma warning(disable : 4267)
+#pragma warning(disable : 4459)
+#pragma warning(disable : 4702)
 #include "llvm/IR/Module.h"
+#pragma warning(pop)
 
 enum class ConsoleCpu
 {
