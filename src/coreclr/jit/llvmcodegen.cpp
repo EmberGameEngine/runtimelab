@@ -6,6 +6,7 @@
 // ================================================================================================================
 
 #include "llvm.h"
+#include "llvmffr.h"
 #include "llvmabi.h"
 
 // TODO-LLVM-Upstream: figure out how to fix these warnings in LLVM headers.
@@ -14,6 +15,7 @@
 #pragma warning(disable : 4244)
 #pragma warning(disable : 4267)
 #include "llvm/IR/Verifier.h"
+#include "llvm/IR/PatternMatch.h"
 #include "llvm/IR/InlineAsm.h"
 #include "llvm/IR/IntrinsicInst.h"
 #include "llvm/IR/IntrinsicsWebAssembly.h"
@@ -50,9 +52,204 @@ struct FunctionInfo
         AllocaMap* AllocaMap; // Sparse "lclNum -> Alloca*" mapping used for funclets.
     };
     Instruction* LastEarlyPrologInst;
+    llvm::LoadInst* ShadowLimitLoad;
+    Function* GcPoll;
+    Value* FirstNullCheck;
+    bool HasLoweredIntrinsic;
     llvm::BasicBlock* ResumeLlvmBlock;
     llvm::BasicBlock* ExceptionThrownReturnLlvmBlock;
 };
+
+#include "llvmfaults.inl"
+
+// A single-block loop with a zero-based induction variable and a byte
+// bound runs at most 255 times, even when the bound changes. Recognize
+// the poll diamond inserted between the increment and the latch test.
+// Only discard it after checking that the whole fast path is a leaf.
+static llvm::LoadInst* boundedLoopPoll(llvm::CallInst* poll)
+{
+    auto* slow = poll->getParent();
+    auto* body = slow->getSinglePredecessor();
+    auto* latch = slow->getSingleSuccessor();
+    if (!body || !latch || (slow->size() != 3) || !latch->hasNPredecessors(2))
+        return nullptr;
+
+    auto* check = llvm::dyn_cast<llvm::BranchInst>(body->getTerminator());
+    auto* back = llvm::dyn_cast<llvm::BranchInst>(latch->getTerminator());
+    if (!check || !check->isConditional() || (check->getSuccessor(0) != latch) ||
+        !back || !back->isConditional() || (back->getSuccessor(0) != body))
+        return nullptr;
+
+    using namespace llvm::PatternMatch;
+    auto* trap = llvm::dyn_cast<llvm::ICmpInst>(check->getCondition());
+    auto* cmp = llvm::dyn_cast<llvm::ICmpInst>(back->getCondition());
+    if (!trap || !trap->hasOneUse() || (trap->getPredicate() != llvm::ICmpInst::ICMP_EQ) ||
+        !match(trap->getOperand(1), m_Zero()) ||
+        !cmp || (cmp->getPredicate() != llvm::ICmpInst::ICMP_SLT))
+        return nullptr;
+
+    // Limit this to small bodies. Large bounded loops still need regular
+    // opportunities to suspend, even when they contain no managed calls.
+    if (body->size() + latch->size() > 256)
+        return nullptr;
+
+    auto* load = llvm::dyn_cast<llvm::LoadInst>(trap->getOperand(0));
+    if (!load || !load->hasOneUse() || (load->getParent() != body) || !load->isVolatile() || !load->isAtomic() ||
+        !llvm::isa<llvm::GlobalVariable>(load->getPointerOperand()) ||
+        (load->getPointerOperand()->getName() != "RhpTrapThreads"))
+        return nullptr;
+
+    Value* bound;
+    Value* counter;
+    if (!match(cmp->getOperand(1), m_ZExt(m_Value(bound))) || !bound->getType()->isIntegerTy(8) ||
+        !match(cmp->getOperand(0), m_Add(m_Value(counter), m_One())) || !counter->getType()->isIntegerTy(32))
+        return nullptr;
+
+    auto* phi = llvm::dyn_cast<llvm::PHINode>(counter);
+    if (!phi || (phi->getParent() != body) || (phi->getNumIncomingValues() != 2) ||
+        (phi->getIncomingValueForBlock(latch) != cmp->getOperand(0)) ||
+        !match(phi->getIncomingValue(1 - phi->getBasicBlockIndex(latch)), m_Zero()))
+        return nullptr;
+
+    return load;
+}
+
+// Lowering the last managed calls to instructions can leave an entry
+// poll and an empty unwind frame. Keep the frame on the throwing edge.
+static void optimizeIntrinsicFrame(FunctionInfo& info, Value* shadow, bool implicitChecks)
+{
+    auto* entry = &info.LlvmFunction->getEntryBlock();
+    auto* limit = info.ShadowLimitLoad;
+    if ((limit == nullptr) || (limit->getParent() != entry))
+        return;
+
+    // Marker temporaries may have initial stores before the limit check.
+    // Only allow initialization of private allocas in this part of the prolog.
+    for (auto it = entry->begin(); it != limit->getIterator(); ++it)
+    {
+        if (llvm::isa<llvm::AllocaInst, llvm::FreezeInst>(*it))
+            continue;
+        auto* init = llvm::dyn_cast<llvm::StoreInst>(&*it);
+        if (!init || !init->isSimple() || !llvm::isa<llvm::AllocaInst>(init->getPointerOperand()) ||
+            (init->getValueOperand() == shadow))
+            return;
+    }
+
+    auto* overflow = llvm::cast<llvm::BranchInst>(entry->getTerminator());
+    auto* prolog = overflow->getSuccessor(1);
+    auto* store = llvm::dyn_cast<llvm::StoreInst>(&prolog->front());
+    if ((store == nullptr) || !store->isSimple() || (store->getPointerOperand() != shadow) ||
+        !llvm::isa<llvm::Constant>(store->getValueOperand()))
+        return;
+
+    auto* branch = llvm::dyn_cast<llvm::BranchInst>(prolog->getTerminator());
+    auto* test = branch && branch->isConditional()
+                     ? llvm::dyn_cast<llvm::ICmpInst>(branch->getCondition())
+                     : nullptr;
+    bool guarded = test && (test == info.FirstNullCheck) && (test->getPredicate() == llvm::ICmpInst::ICMP_EQ) &&
+                   llvm::isa<llvm::Argument>(test->getOperand(0)) &&
+                   llvm::isa<llvm::ConstantPointerNull>(test->getOperand(1));
+    if (!guarded && !llvm::isa<llvm::ReturnInst>(prolog->getTerminator()))
+        return;
+
+    llvm::CallInst* entryPoll = nullptr;
+    llvm::CallInst* loopPoll = nullptr;
+    llvm::SmallVector<llvm::BasicBlock*, 8> blocks{prolog};
+    for (unsigned i = 0; i < blocks.size(); i++)
+    {
+        if (blocks.size() > 16)
+            return;
+        auto* block = blocks[i];
+        for (Instruction& inst : *block)
+        {
+            if (&inst == store)
+                continue;
+            if (auto* call = llvm::dyn_cast<llvm::CallBase>(&inst); call && !llvm::isa<llvm::IntrinsicInst>(call))
+            {
+                auto* poll = llvm::dyn_cast<llvm::CallInst>(call);
+                if (!info.GcPoll || !poll || (poll->getCalledFunction() != info.GcPoll))
+                    return;
+                if ((block == prolog) && !entryPoll)
+                    entryPoll = poll;
+                else if (!loopPoll && block != prolog)
+                    loopPoll = poll;
+                else
+                    return;
+            }
+
+            for (Value* operand : inst.operands())
+            {
+                if (operand == shadow)
+                {
+                    // Lowered markers leave dead callee-frame addresses.
+                    // A live address may only feed a GC poll.
+                    if (!llvm::isa<llvm::GetElementPtrInst>(inst))
+                        return;
+                    if (!inst.use_empty())
+                    {
+                        auto* user = inst.hasOneUse() ? llvm::dyn_cast<llvm::CallInst>(*inst.user_begin()) : nullptr;
+                        if (!user || !info.GcPoll || (user->getCalledFunction() != info.GcPoll))
+                            return;
+                    }
+                }
+                auto* def = llvm::dyn_cast<Instruction>(operand);
+                if (def && (def->getParent() == entry) && !def->comesBefore(limit))
+                    return;
+            }
+        }
+
+        if (block == prolog && guarded)
+        {
+            if ((prolog->size() != (entryPoll ? 5 : 3)) || !test->hasOneUse() ||
+                (branch->getSuccessor(1)->getSinglePredecessor() != prolog) ||
+                !branch->getSuccessor(1)->phis().empty())
+                return;
+            blocks.push_back(branch->getSuccessor(1));
+            continue;
+        }
+        for (auto* succ : llvm::successors(block))
+        {
+            if (succ == entry || succ == prolog)
+                return;
+            if (!llvm::is_contained(blocks, succ))
+                blocks.push_back(succ);
+        }
+    }
+
+    if (entryPoll)
+        entryPoll->eraseFromParent();
+    if (loopPoll)
+    {
+        // There is no recursive call left, so the entry poll is redundant
+        // even when we still need the back-edge poll and its frame.
+        auto* trap = boundedLoopPoll(loopPoll);
+        if (!trap)
+            return;
+        trap->replaceAllUsesWith(llvm::ConstantInt::get(trap->getType(), 0));
+        trap->eraseFromParent();
+        loopPoll->eraseFromParent();
+    }
+    if (!guarded)
+    {
+        overflow->setCondition(llvm::ConstantInt::getFalse(entry->getContext()));
+        store->eraseFromParent();
+        return;
+    }
+
+    auto* check = entry->splitBasicBlock(limit);
+    entry->getTerminator()->eraseFromParent();
+    llvm::BranchInst::Create(branch->getSuccessor(0), branch->getIterator());
+    if (implicitChecks && foldVectorNullCheck(entry, branch->getSuccessor(1), check, test->getOperand(0)))
+    {
+        branch->eraseFromParent();
+        test->eraseFromParent();
+        outlineNullThrow(check, shadow);
+        return;
+    }
+    branch->setSuccessor(0, check);
+    test->moveBefore(*entry, entry->end());
+    branch->moveBefore(*entry, entry->end());
+}
 
 //------------------------------------------------------------------------
 // Compile: Compile IR to LLVM, adding to the LLVM Module
@@ -69,6 +266,13 @@ void Llvm::Compile()
     generateBlocks();
     generatePhis();
     finalizeTailCalls();
+    FunctionInfo& root = getLlvmFunctionInfoForIndex(ROOT_FUNC_IDX);
+    if (root.HasLoweredIntrinsic && _compiler->opts.OptimizationEnabled() && (_compiler->compHndBBtabCount == 0) &&
+        (m_virtualUnwindModel == CILVUM_Precise) && (getShadowFrameSize(ROOT_FUNC_IDX) == TARGET_POINTER_SIZE) &&
+        (root.ShadowLimitLoad != nullptr))
+    {
+        optimizeIntrinsicFrame(root, root.LlvmFunction->getArg(SHADOW_STACK_ARG_INDEX), m_context->ImplicitChecks);
+    }
     emitNativeFrameOverflowCheck();
     finalizeDebugInfo();
     generateAuxiliaryArtifacts();
@@ -1677,8 +1881,6 @@ void Llvm::buildAddrMode(GenTreeAddrMode* addrMode)
     mapGenTreeToValue(addrMode, addrModeValue);
 }
 
-#include "llvmfaults.inl"
-
 void Llvm::buildDivMod(GenTree* node)
 {
     GenTree* dividendNode = node->gtGetOp1();
@@ -2046,7 +2248,10 @@ void Llvm::emitShadowStackOverflowCheck(Value* shadowStack, unsigned alignment, 
     Type* intPtrLlvmType = getIntPtrLlvmType();
     // Defined by the runtime in "Runtime\Llvm\StackOverflow.cpp".
     Value* limitAddrValue = getOrCreateDataSymbol("RhpShadowStackLimit", /* isThreadLocal */ true);
-    Value* limitValue = _builder.CreatePtrToInt(_builder.CreateLoad(getPtrLlvmType(), limitAddrValue), intPtrLlvmType);
+    auto* limit = _builder.CreateLoad(getPtrLlvmType(), limitAddrValue);
+    if (!mayStartAboveLimit)
+        getLlvmFunctionInfoForIndex(ROOT_FUNC_IDX).ShadowLimitLoad = limit;
+    Value* limitValue = _builder.CreatePtrToInt(limit, intPtrLlvmType);
     Value* shadowStackValue = _builder.CreatePtrToInt(shadowStack, intPtrLlvmType);
 
     // Compare the room left with the size, as "shadowStack + size" could wrap.
@@ -2542,14 +2747,22 @@ void Llvm::buildCall(GenTreeCall* call)
 
     llvm::FunctionCallee llvmFuncCallee = consumeCallTarget(call);
 #ifdef FEATURE_HW_INTRINSICS
-    // Platform helpers use the managed ABI, including the shadow stack in argument zero.
+    // Intrinsic markers use the managed ABI, including the shadow stack in argument zero.
     if (!call->IsUnmanaged() && (argVec.Height() != 0) && llvm::isa<Function>(llvmFuncCallee.getCallee()))
     {
         StringRef name = llvmFuncCallee.getCallee()->getName();
-        if (name.starts_with("Rhp") && !isWasm())
+        if (!isWasm() && name.starts_with("__naot_llvm_"))
         {
             if (Value* result = tryBuildPlatformIntrinsic(name, AsRef(argVec).drop_front()))
             {
+                getLlvmFunctionInfoForIndex(ROOT_FUNC_IDX).HasLoweredIntrinsic = true;
+                // Intrinsics with dynamic immediates can expand into multiple adjacent blocks.
+                LlvmBlockRange* blocks = getCurrentLlvmBlocks();
+                while (blocks->LastBlock != _builder.GetInsertBlock())
+                {
+                    blocks->LastBlock = blocks->LastBlock->getNextNode();
+                    INDEBUG(blocks->Count++);
+                }
                 mapGenTreeToValue(call, result);
                 return;
             }
@@ -2595,9 +2808,18 @@ void Llvm::buildCall(GenTreeCall* call)
         }
     }
     CallSiteFacts callSiteFacts = getCallSiteFactsForCall(call);
+    Value* ffr = nullptr;
+    auto* callee = llvm::dyn_cast<Function>(llvmFuncCallee.getCallee());
+    if (callee != nullptr && isSveFfrEntry(callee))
+    {
+        ffr = sveFfrLocal(_builder);
+        _builder.CreateStore(_builder.CreateLoad(_builder.getInt128Ty(), ffr), sveFfrTransfer(_builder));
+    }
     llvm::CallBase* callValue = emitCallOrInvoke(llvmFuncCallee, AsRef(argVec), callSiteFacts);
+    if (ffr != nullptr)
+        _builder.CreateStore(_builder.CreateLoad(_builder.getInt128Ty(), sveFfrTransfer(_builder)), ffr);
     if (((call->gtCallMoreFlags & GTF_CALL_M_LLVM_TAILCALL) != 0) &&
-        canEmitMustTail(call, llvmFuncCallee.getFunctionType()) && llvm::isa<llvm::CallInst>(callValue))
+        ffr == nullptr && canEmitMustTail(call, llvmFuncCallee.getFunctionType()) && llvm::isa<llvm::CallInst>(callValue))
     {
         m_tailCalls.push_back({llvm::cast<llvm::CallInst>(callValue), _builder.GetInsertBlock()});
     }
@@ -3611,6 +3833,9 @@ void Llvm::emitNullCheckForAddress(GenTree* addr, Value* addrValue DEBUGARG(GenT
         isNullValue = _builder.CreateICmpULT(addrValue, checkValue);
     }
 
+    FunctionInfo& root = getLlvmFunctionInfoForIndex(ROOT_FUNC_IDX);
+    if (!root.FirstNullCheck)
+        root.FirstNullCheck = isNullValue;
     emitJumpToThrowHelper(isNullValue, CORINFO_HELP_THROWNULLREF DEBUGARG(indir));
 }
 
@@ -4168,6 +4393,9 @@ llvm::FunctionCallee Llvm::consumeCallTarget(GenTreeCall* call)
                     annotateHelperFunction(helperFunc, llvmFunc);
                 }
             }, /* isNativeSymbol */ call->IsUnmanaged());
+            if (helperFunc == CORINFO_HELP_POLL_GC)
+                getLlvmFunctionInfoForIndex(ROOT_FUNC_IDX).GcPoll = llvmFunc;
+
             // Multiple P/Invokes can use the same symbol with distinct signatures. Opaque
             // pointers let each call retain its own signature independently of the declaration.
             if (call->IsUnmanaged())
