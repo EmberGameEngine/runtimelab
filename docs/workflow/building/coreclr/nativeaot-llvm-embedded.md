@@ -1,6 +1,6 @@
 # The NativeAOT-LLVM embedded platforms
 
-The embedded platform family is the systems that the NativeAOT-LLVM runtime supports without an operating system that the Unix code of the runtime can run on: no virtual memory, no signals, no dynamic linker and no procfs, on newlib or a similar C library. A single static image runs on one to a few cores. Today the family is the Nintendo 3DS, the PS Vita, the PSP and the Wii. A bare-metal or RTOS board has the same profile and would join it.
+The embedded platform family is the systems that the NativeAOT-LLVM runtime supports without an operating system that the Unix code of the runtime can run on: no virtual memory, no signals, no dynamic linker and no procfs, on newlib or a similar C library. A single static image runs on one to a few cores. Today the family is the Nintendo 3DS, the PS Vita, the PSP, the GameCube, the Wii and the Wii U. A bare-metal or RTOS board has the same profile and would join it.
 
 Each platform has a document that says how to build its SDK:
 
@@ -8,6 +8,7 @@ Each platform has a document that says how to build its SDK:
 - [PS Vita](nativeaot-llvm-vita.md)
 - [PSP](nativeaot-llvm-psp.md)
 - [Wii and GameCube](nativeaot-llvm-wii.md)
+- [Wii U](nativeaot-llvm-wiiu.md)
 
 This document is about what they share.
 
@@ -17,7 +18,7 @@ A release has the SDK of each platform as `nativeaot-llvm-sdk-<os>-<version>.tar
 
 ## Layout
 
-The family is `TARGET_EMBEDDED` and a folder `embedded` in each component, in the way of `wasm`. What is specific to one platform is in a subfolder named after its OS (`horizon`, `psp`, `vita`, `wii`), which the build picks with `CLR_CMAKE_TARGET_OS`.
+The family is `TARGET_EMBEDDED` and a folder `embedded` in each component, in the way of `wasm`. What is specific to one platform is in a subfolder named after its OS (`horizon`, `psp`, `vita`, `wii`, `wiiu`). The build uses `CLR_CMAKE_TARGET_OS` unless the toolchain selects a shared source folder through `NAOT_EMBEDDED_PLATFORM_DIR`. GameCube shares the Wii sources. Wii U shares the GC layer through `NAOT_EMBEDDED_GC_DIR`.
 
 | Folder | What it holds |
 | --- | --- |
@@ -37,7 +38,7 @@ The family is `TARGET_EMBEDDED` and a folder `embedded` in each component, in th
 - What the family lacks as a whole, such as signals, a GC window that is memory taken at startup, or the thread-local destructors, is `TARGET_EMBEDDED`. What one OS does is `TARGET_<OS>`, in its subfolder.
 - A policy that nothing can detect is a `FEATURE_*` define. The only one is `FEATURE_SMALL_GC_SEGMENTS`, which a toolchain file asks for with `NAOT_EMBEDDED_SMALL_GC_SEGMENTS`. The family does not set `FEATURE_PERFTRACING` and `FEATURE_EVENT_TRACE`.
 
-The compiler cannot run programs for the platform, and the SDKs declare functions that they do not implement. `eng/native/tryrun.embedded.cmake`, which `gen-buildsys.sh` passes to CMake, answers the checks for the whole family: no mmap, no dynamic linker, no resource limits, no process-wide barrier and no procfs. The toolchain file answers what differs per platform: `HAVE_PTHREAD_CONDATTR_SETCLOCK` is 1 where the pthreads wait on the clock that the condition was given (Horizon and the Wii), and 0 where they always wait on `CLOCK_REALTIME` (pthread-embedded, which the Vita and the PSP use). Where it is 0, the runtime and System.Native measure the deadlines of their conditions on `CLOCK_REALTIME`.
+The compiler cannot run programs for the platform, and the SDKs declare functions that they do not implement. `eng/native/tryrun.embedded.cmake`, which `gen-buildsys.sh` passes to CMake, answers the checks for the whole family: no mmap, no dynamic linker, no resource limits, no process-wide barrier and no procfs. The toolchain file answers what differs per platform: `HAVE_PTHREAD_CONDATTR_SETCLOCK` is 1 where the pthreads wait on the clock that the condition was given (Horizon, Wii, GameCube and Wii U), and 0 where they always wait on `CLOCK_REALTIME` (pthread-embedded, which the Vita and the PSP use). Where it is 0, the runtime and System.Native measure the deadlines of their conditions on `CLOCK_REALTIME`.
 
 ## Contract
 
@@ -45,7 +46,44 @@ The compiler cannot run programs for the platform, and the SDKs declare function
 
 - **The memory window.** The embedded platforms cannot reserve address space without backing it. The GC, the PAL and System.Native share a window where reserving only marks pages as taken. `EmbeddedPlatformInitializeWindow` finds the window, or allocates it at startup. `EmbeddedPlatformMapPages` maps and unmaps pages. A platform that cannot map memory at a chosen address allocates the whole window at startup (a flat window), sized with `EmbeddedGetFlatWindowSize`. Its `EmbeddedPlatformMapPages` does nothing, and it reports commit values with `EmbeddedGetWindowCommitValues`.
 - **Yielding.** The embedded platforms schedule strictly by priority, and a zero sleep or `sched_yield` only lets threads of the same priority run. `EmbeddedPlatformYield` must let every lower priority run, usually with a 1 ms sleep. The GC and `PalSwitchToThread` yield through it.
-- **Threads.** The embedded platforms do not run the destructors of thread locals. System.Native and the runtime detach the threads that they create when they return. A thread that the host creates must not exit after it has run managed code, except where the platform hooks its exit (the Wii).
+- **Threads.** The embedded platforms do not run the destructors of thread locals. System.Native and the runtime detach the threads that they create when they return. A thread that the host creates must not exit after it has run managed code, except where the platform hooks its exit (Wii, GameCube and Wii U).
+
+## Console object output
+
+Build ILC and the LLVM32 JIT together with LLVM's ARM, Mips and PowerPC backends enabled. Use the [Horizon application options](nativeaot-llvm-horizon.md#compile-and-link-an-application) with the architecture and console from this table. Keep the SDK's managed library build architecture and offsets unchanged.
+
+| `--codegenopt:LlvmConsole=` | `--targetarch:` | LLVM CPU and ABI |
+| --- | --- | --- |
+| `gamecube`, `wii`, `wiiu` | `powerpc` | 750, big-endian EABI |
+| `psp` | `mipsel` | MIPS II, o32, single-float |
+| `horizon` | `arm` | ARM11 MPCore, hard-float |
+| `vita` | `arm` | Cortex-A9, Thumb-2, hard-float |
+
+Use `--codegenopt:ObjectWriter=native -o:app.o` for direct ELF output. The linker inputs are the method and data objects listed in `app.results.txt`. The empty `app.o` is a build marker. To stage the objects for the link examples, start with an empty `managed/` directory and run
+
+```bash
+mkdir -p managed
+while IFS= read -r object; do cp -- "$object" managed/; done < app.results.txt
+```
+
+Omit the writer option for target-specific LLVM bitcode. Use matching CPU, floating-point, TLS and ABI options when compiling it externally. PSP bitcode also needs the SDK shift pass. The native writer runs this pass itself.
+
+PowerPC native entry points and P/Invokes returning 3-, 5-, 6- or 7-byte structs require exact-width integer results that ILC cannot yet represent. Pass these results by pointer.
+
+## SIMD
+
+The LLVM JIT imports selected `Vector128<T>` and 16-byte `Vector<T>` operators. ARM11 uses LLVM packed arithmetic intrinsics and Vita uses LLVM vectors. PowerPC and PSP call minipal helpers by address for instructions unavailable in the stock LLVM backends. Other operations retain their managed implementations.
+
+| Target | Instructions | Operations |
+| --- | --- | --- |
+| `wii`, `gamecube`, `wiiu` | PowerPC paired singles | Float add, subtract and multiply in two pairs |
+| `psp` | Allegrex VFPU | Float add, subtract and multiply in four lanes |
+| `vita` | NEON | Add, subtract and multiply on floats and signed or unsigned 8-, 16- and 32-bit integers |
+| `horizon` | ARM11 packed arithmetic | Wrapping add and subtract on signed or unsigned bytes and halfwords |
+
+Floating-point behavior follows the console vector unit, including its treatment of subnormals. On PowerPC keep GQR0 in its default float format. On PSP the PAL enables VFPU context switching for each attached thread. Native callers must treat C000 and C010 as scratch across managed calls. The helpers have call overhead and have not been benchmarked on hardware.
+
+Run the [managed smoke tests](../../../../src/tests/nativeaot/Embedded/Smoke/README.md) to check lane order, wraparound and fallback behavior. The PowerPC link test also checks the executable for paired-single instructions.
 
 ## Adding a platform
 
