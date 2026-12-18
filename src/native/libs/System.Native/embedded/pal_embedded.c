@@ -385,8 +385,9 @@ int32_t SystemNative_CreateThread(uintptr_t stackSize, void* (*startAddress)(voi
     {
         return 0;
     }
-    // Some of the embedded platforms' pthreads only take stacks whose size is a multiple of 8 bytes.
-    stackSize = ((stackSize != 0 ? stackSize : EMBEDDED_DEFAULT_STACK_SIZE) + 15) & ~(uintptr_t)15;
+    // See EMBEDDED_STACK_SIZE_GRANULARITY.
+    stackSize = ((stackSize != 0 ? stackSize : EMBEDDED_DEFAULT_STACK_SIZE) + EMBEDDED_STACK_SIZE_GRANULARITY - 1) &
+        ~(uintptr_t)(EMBEDDED_STACK_SIZE_GRANULARITY - 1);
     start->StartAddress = startAddress;
     start->Parameter = parameter;
     start->StackSize = stackSize;
@@ -409,6 +410,10 @@ int32_t SystemNative_CreateThread(uintptr_t stackSize, void* (*startAddress)(voi
     if (error != 0)
     {
         free(start);
+    }
+    else
+    {
+        PalEmbeddedThreadCreated(thread);
     }
     return error == 0;
 }
