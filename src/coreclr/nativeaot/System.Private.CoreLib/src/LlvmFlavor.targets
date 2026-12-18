@@ -7,10 +7,7 @@
          asmoffsets  the SHA-256 of the AsmOffsets.cs that CoreLib was compiled with, which belongs to one build of
                      the runtime -->
   <Target Name="WriteNativeAotLlvmFlavor" AfterTargets="CopyFilesToOutputDirectory">
-    <ItemGroup>
-      <_NativeAotLlvmOffsetsFile Include="@(Compile)" Condition="'%(Filename)%(Extension)' == 'AsmOffsets.cs'" />
-    </ItemGroup>
-    <GetFileHash Files="@(_NativeAotLlvmOffsetsFile)" Algorithm="SHA256">
+    <GetFileHash Files="$(NativeAotLlvmAsmOffsets)" Algorithm="SHA256">
       <Output TaskParameter="Items" ItemName="_NativeAotLlvmOffsetsHash" />
     </GetFileHash>
     <PropertyGroup>
