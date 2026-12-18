@@ -11,7 +11,11 @@
 #include <cstdint>
 #include <cstdlib>
 #include <memory>
+// The PAL's sal.h defines __valid as an empty macro, which breaks <chrono> in older libstdc++ versions.
+#pragma push_macro("__valid")
+#undef __valid
 #include <mutex>
+#pragma pop_macro("__valid")
 #include <string_view>
 #include <vector>
 
