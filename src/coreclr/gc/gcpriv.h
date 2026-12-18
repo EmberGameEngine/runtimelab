@@ -6120,6 +6120,8 @@ size_t& generation_allocated_since_last_pin (generation* inst)
 // twice the min_obj_size.
 #define min_free_list       (2*min_obj_size)
 #define min_free_item_no_prev  (min_obj_size+sizeof(uint8_t*))
+// NAOT-LLVM: Compact objects have no header word before them, so the plug records below drop the saved m_plug
+// and gap words that would otherwise overlap the previous object.
 #ifndef FEATURE_COMPACT_OBJECT_HEADERS
 struct plug
 {

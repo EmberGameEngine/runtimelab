@@ -1009,6 +1009,7 @@ public:
     void SetPinned()
     {
         assert (!(gc_heap::settings.concurrent));
+        // NAOT-LLVM: Compact objects have no header word, so the pinned bit is in the method table pointer.
 #ifdef FEATURE_COMPACT_OBJECT_HEADERS
         RawSetMethodTable((MethodTable*)((size_t)RawGetMethodTable() | GC_COMPACT_PINNED));
 #else
@@ -1018,6 +1019,7 @@ public:
 
     BOOL IsPinned() const
     {
+        // NAOT-LLVM: See SetPinned.
 #ifdef FEATURE_COMPACT_OBJECT_HEADERS
         return ((size_t)RawGetMethodTable() & GC_COMPACT_PINNED) != 0;
 #else
@@ -1028,6 +1030,7 @@ public:
     // Now we set more bits should actually only clear the mark bit
     void ClearMarked()
     {
+        // NAOT-LLVM: Compact objects keep the mark bit in the method table pointer too.
 #if defined(DOUBLY_LINKED_FL) || defined(FEATURE_COMPACT_OBJECT_HEADERS)
         RawSetMethodTable ((MethodTable *)(((size_t) RawGetMethodTable()) & (~GC_MARKED)));
 #else
@@ -1209,6 +1212,7 @@ inline size_t my_get_size (Object* ob)
 {
     MethodTable* mT = header(ob)->GetMethodTable();
 
+    // NAOT-LLVM: Compact objects omit the preheader word.
 #ifdef FEATURE_COMPACT_OBJECT_HEADERS
     // Fixed-size, non-finalizable objects always save a word. Synthetic free
     // objects have a component size and take the general path.
@@ -1231,6 +1235,7 @@ inline size_t my_get_size (Object* ob)
 #define clear_marked(i) header(i)->ClearMarked()
 #define pinned(i) header(i)->IsPinned()
 #define set_pinned(i) header(i)->SetPinned()
+// NAOT-LLVM: See CObjectHeader::SetPinned.
 #ifdef FEATURE_COMPACT_OBJECT_HEADERS
 #define clear_pinned(i) header(i)->RawSetMethodTable((MethodTable*)((size_t)header(i)->RawGetMethodTable() & ~GC_COMPACT_PINNED));
 #else
@@ -1687,6 +1692,7 @@ public:
 #ifdef _DEBUG
     // We are seeing this is getting corrupted for a PP with a NP after.
     // Save it when we first set it and make sure it doesn't change.
+    // NAOT-LLVM: Compact headers shrink gap_reloc_pair to the minimum object size.
 #ifdef FEATURE_COMPACT_OBJECT_HEADERS
     // The debug sentinel needs a separate word outside the compact record.
     struct { size_t gap; gap_reloc_pair record; } saved_post_plug_debug;
@@ -3458,6 +3464,7 @@ short node_right_child(uint8_t* node)
 inline
 size_t node_gap_size (uint8_t* node)
 {
+    // NAOT-LLVM: See node_left_child and set_gap_size.
 #ifdef FEATURE_COMPACT_OBJECT_HEADERS
     unsigned tag = ((plug_and_pair*)node)[-1].m_pair.left & 3;
     if (tag != 0)
@@ -3509,6 +3516,7 @@ void set_node_left_child(uint8_t* node, ptrdiff_t val)
     size_t pad = pad_from_short(((plug_and_pair*)node)[-1].m_pair.left);
     ((plug_and_pair*)node)[-1].m_pair.left = ((short)val << (pad_bits - LOG2_PTRSIZE)) | (short)pad;
 #else // FEATURE_STRUCTALIGN
+    // NAOT-LLVM: Keep the short gap tag in the low bits. See node_left_child.
 #ifdef FEATURE_COMPACT_OBJECT_HEADERS
     short& left = ((plug_and_pair*)node)[-1].m_pair.left;
     left = (short)val | (left & 3);
@@ -3539,6 +3547,7 @@ void set_gap_size (uint8_t* node, size_t size)
 {
     assert (Aligned (size));
 
+    // NAOT-LLVM: Encode gaps of zero and one minimum object in the tag bits of the left child.
 #ifdef FEATURE_COMPACT_OBJECT_HEADERS
     // Do not store a third word over the last field of the preceding live object.
     static_assert(sizeof(plug_and_reloc) == min_obj_size);

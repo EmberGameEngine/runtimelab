@@ -576,6 +576,7 @@ static Object* GcAllocInternal(MethodTable* pEEType, uint32_t uFlags, uintptr_t 
     }
 
     size_t cbSize = pEEType->GetBaseSize();
+    // NAOT-LLVM: See compactheaders.h.
 #ifdef FEATURE_COMPACT_OBJECT_HEADERS
     cbSize -= CompactHeaderSaving(pEEType);
 #endif
