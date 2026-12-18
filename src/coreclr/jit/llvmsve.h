@@ -8,7 +8,7 @@
 
 namespace
 {
-#include "llvmsverecipes.inl"
+#include "llvmsverecipepack.inl"
 }
 
 static bool sveUsesFfr(llvm::StringRef op)
@@ -18,27 +18,14 @@ static bool sveUsesFfr(llvm::StringRef op)
 
 // The caller must guarantee that SVE vector length is 128 bits, as the
 // managed Vector<T> slots, tuple strides and saved FFR are all 16 bytes.
-static llvm::Value* lowerSve(llvm::IRBuilder<>& builder, llvm::StringRef op, llvm::ArrayRef<llvm::Value*> args)
+static llvm::Value* lowerSve(llvm::IRBuilder<>& builder,
+                             IntrinsicRecipeCache& cache,
+                             llvm::StringRef op,
+                             llvm::ArrayRef<llvm::Value*> args)
 {
-    const auto* entry = findIntrinsicRecipe(SveEntries, op);
-    if (entry == nullptr)
-    {
-        return nullptr;
-    }
-
-    unsigned start = SveOffsets[entry->recipe];
-    unsigned end = SveOffsets[entry->recipe + 1];
-    if (end == start + 1)
-    {
-        return emitIntrinsicRecipe(builder, SveFragments[start], args);
-    }
-
-    std::string ir;
-    for (unsigned index = start; index < end; index++)
-    {
-        ir += SveFragments[index];
-    }
-    return emitIntrinsicRecipe(builder, ir, args);
+    static IntrinsicRecipePack pack(SveBlocks, std::size(SveBlocks));
+    std::string_view ir, alias;
+    return pack.find(op, ir, alias) ? emitIntrinsicRecipe(builder, cache, ir, args) : nullptr;
 }
 
 #endif // LLVM_SVE_H

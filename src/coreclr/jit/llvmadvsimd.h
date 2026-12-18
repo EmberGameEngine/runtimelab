@@ -8,14 +8,17 @@
 
 namespace
 {
-using AdvSimdRecipeEntry = IntrinsicRecipeEntry;
-#include "llvmadvsimdrecipes.inl"
+#include "llvmadvsimdrecipepack.inl"
 }
 
-static llvm::Value* lowerAdvSimd(llvm::IRBuilder<>& builder, llvm::StringRef op, llvm::ArrayRef<llvm::Value*> args)
+static llvm::Value* lowerAdvSimd(llvm::IRBuilder<>& builder,
+                                 IntrinsicRecipeCache& cache,
+                                 llvm::StringRef op,
+                                 llvm::ArrayRef<llvm::Value*> args)
 {
-    auto* entry = findIntrinsicRecipe(AdvSimdRecipeEntries, op);
-    return entry == nullptr ? nullptr : emitIntrinsicRecipe(builder, AdvSimdRecipes[entry->recipe], args);
+    static IntrinsicRecipePack pack(AdvSimdBlocks, std::size(AdvSimdBlocks));
+    std::string_view ir, alias;
+    return pack.find(op, ir, alias) ? emitIntrinsicRecipe(builder, cache, ir, args) : nullptr;
 }
 
 #endif // LLVM_ADVSIMD_H

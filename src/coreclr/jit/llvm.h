@@ -23,6 +23,7 @@
 #pragma warning(disable : 4267)
 #pragma warning(disable : 4459)
 #pragma warning(disable : 4702)
+#include "llvm/ADT/DenseMap.h"
 #include "llvm/IR/IRBuilder.h"
 #include "llvm/IR/Function.h"
 #include "llvm/IR/Module.h"
@@ -315,6 +316,8 @@ public:
     CorInfoLlvmSingleThreadedCompilationContextFlags Flags;
     LLVMContext Context;
     Module Module;
+    // The parsed intrinsic recipes (see llvmrecipes.h) by the address of their IR. They belong to the context.
+    llvm::DenseMap<const char*, std::unique_ptr<llvm::Module>> IntrinsicRecipes;
     JitHashTable<CORINFO_CLASS_HANDLE, JitPtrKeyFuncs<CORINFO_CLASS_STRUCT_>, Type*, MallocAllocator> LlvmStructTypesMap = {{}};
     JitHashTable<CORINFO_CLASS_HANDLE, JitPtrKeyFuncs<CORINFO_CLASS_STRUCT_>, StructDesc*, MallocAllocator> StructDescMap = {{}};
     TypeDebugInfoModule* DebugTypes = nullptr;

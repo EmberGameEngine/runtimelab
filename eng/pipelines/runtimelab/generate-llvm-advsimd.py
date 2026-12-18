@@ -4,7 +4,7 @@
 
 """Generate NativeAOT's LLVM AdvSimd lowering from the Arm ACLE descriptions.
 
-Run with --clang /path/to/clang-22 to regenerate the checked-in IR recipes
+Run with --clang /path/to/clang-22 to regenerate the checked-in compressed IR recipes
 and managed immediate bounds. Clang is needed only for regeneration.
 """
 
@@ -14,6 +14,10 @@ from dataclasses import dataclass
 from pathlib import Path
 import re
 import subprocess
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from llvm_recipe_pack import pack_source
 
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -444,22 +448,10 @@ def recipe_source(entries, ir):
         recipe = f"define void @recipe({signature}) {{\n{body}}}\n"
         declarations = sorted(set(re.findall(r"@(llvm\.[\w.]+)\(", body)))
         recipe += "".join(decls[name] + "\n" for name in declarations) + metadata
-        assert len(recipe) < 16000, (method.key, len(recipe))
         recipe_id = bodies.setdefault(recipe, len(bodies))
         lookup.append((method.key, recipe_id))
     assert len({name for name, _ in lookup}) == len(lookup), "Duplicate signature"
-    lines = [
-        "// Licensed to the .NET Foundation under one or more agreements.",
-        "// The .NET Foundation licenses this file to you under the MIT license.",
-        "",
-        "// LLVM IR recipes for AdvSimd. Regenerate with eng/pipelines/runtimelab/generate-llvm-advsimd.py.",
-        "",
-        "static const char* const AdvSimdRecipes[] = {",
-    ]
-    lines.extend(f'R"ir({body})ir",' for body in bodies)
-    lines += ["};", "", "static const AdvSimdRecipeEntry AdvSimdRecipeEntries[] = {"]
-    lines.extend(f'    {{"{name}", {index}}},' for name, index in sorted(lookup))
-    return "\n".join(lines + ["};", ""])
+    return pack_source("generate-llvm-advsimd.py", "AdvSimd", list(bodies), dict(lookup))
 
 
 def main():
@@ -481,7 +473,7 @@ def main():
              "-Wno-pointer-sign", "-S", "-emit-llvm", "-x", "c", "-", "-o", "-"],
             input=result, text=True, check=True, stdout=subprocess.PIPE,
         )
-        (JIT / "llvmadvsimdrecipes.inl").write_text(recipe_source(entries, clang.stdout))
+        (JIT / "llvmadvsimdrecipepack.inl").write_text(recipe_source(entries, clang.stdout))
         BOUNDS.write_text(bounds_source(entries))
 
 

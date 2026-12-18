@@ -8,24 +8,17 @@
 
 namespace
 {
-#include "llvmavx512recipes.inl"
+#include "llvmavx512recipepack.inl"
 }
 
-static llvm::Value* lowerAvx512(llvm::IRBuilder<>& builder, llvm::StringRef op, llvm::ArrayRef<llvm::Value*> args)
+static llvm::Value* lowerAvx512(llvm::IRBuilder<>& builder,
+                                IntrinsicRecipeCache& cache,
+                                llvm::StringRef op,
+                                llvm::ArrayRef<llvm::Value*> args)
 {
-    auto* entry = findIntrinsicRecipe(Avx512Entries, op);
-    if (entry == nullptr)
-        return nullptr;
-
-    unsigned start = Avx512Offsets[entry->recipe];
-    unsigned end = Avx512Offsets[entry->recipe + 1];
-    if (end == start + 1)
-        return emitIntrinsicRecipe(builder, Avx512Fragments[start], args);
-
-    std::string ir;
-    for (unsigned i = start; i < end; i++)
-        ir += Avx512Fragments[i];
-    return emitIntrinsicRecipe(builder, ir, args);
+    static IntrinsicRecipePack pack(Avx512Blocks, std::size(Avx512Blocks));
+    std::string_view ir, alias;
+    return pack.find(op, ir, alias) ? emitIntrinsicRecipe(builder, cache, ir, args) : nullptr;
 }
 
 #endif // LLVM_AVX512_H

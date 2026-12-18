@@ -8,39 +8,23 @@
 
 namespace
 {
-struct IntrinsicRecipeAlias
-{
-    const char* name;
-    const char* target;
-};
-
-#include "llvmavx10recipes.inl"
+#include "llvmavx10recipepack.inl"
 }
 
-static llvm::Value* lowerAvx10(llvm::IRBuilder<>& builder, llvm::StringRef op, llvm::ArrayRef<llvm::Value*> args)
+static llvm::Value* lowerAvx10(llvm::IRBuilder<>& builder,
+                               IntrinsicRecipeCache& cache,
+                               llvm::StringRef op,
+                               llvm::ArrayRef<llvm::Value*> args)
 {
-    if (const auto* entry = findIntrinsicRecipe(Avx10Entries, op))
+    static IntrinsicRecipePack pack(Avx10Blocks, std::size(Avx10Blocks));
+    std::string_view ir, alias;
+    if (!pack.find(op, ir, alias))
     {
-        unsigned start = Avx10Offsets[entry->recipe];
-        unsigned end = Avx10Offsets[entry->recipe + 1];
-        if (end == start + 1)
-        {
-            return emitIntrinsicRecipe(builder, Avx10Fragments[start], args);
-        }
-
-        std::string ir;
-        for (unsigned index = start; index < end; index++)
-        {
-            ir += Avx10Fragments[index];
-        }
-        return emitIntrinsicRecipe(builder, ir, args);
+        return nullptr;
     }
-
-    auto alias = std::lower_bound(std::begin(Avx10Aliases), std::end(Avx10Aliases), op,
-                                  [](const IntrinsicRecipeAlias& entry, llvm::StringRef name) {
-                                      return llvm::StringRef(entry.name) < name;
-                                  });
-    return alias != std::end(Avx10Aliases) && op == alias->name ? lowerAvx512(builder, alias->target, args) : nullptr;
+    // An operation that is the same as an AVX-512 one has no recipe of its own.
+    return alias.empty() ? emitIntrinsicRecipe(builder, cache, ir, args)
+                         : lowerAvx512(builder, cache, toStringRef(alias), args);
 }
 
 #endif // LLVM_AVX10_H
