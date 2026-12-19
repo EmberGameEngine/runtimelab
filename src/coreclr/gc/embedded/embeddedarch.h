@@ -14,6 +14,6 @@
 #if !defined(__arm__) && !defined(__aarch64__)
  #define YieldProcessor()
  #define MemoryBarrier __sync_synchronize
-#endif // !__arm__
+#endif // !defined(__arm__) && !defined(__aarch64__)
 
 #endif // __EMBEDDEDARCH_H__

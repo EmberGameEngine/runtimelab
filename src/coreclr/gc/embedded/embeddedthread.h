@@ -14,10 +14,8 @@
 #define EMBEDDED_DEFAULT_STACK_SIZE (256 * 1024)
 
 // The stacks of those threads are a multiple of this size. Some of the embedded platforms' pthreads only take sizes that
-// are a multiple of 8 bytes, and libnx only takes whole pages.
-#ifdef TARGET_SWITCH
-#define EMBEDDED_STACK_SIZE_GRANULARITY 0x1000
-#else
+// are a multiple of 8 bytes, and libnx only takes whole pages. A toolchain file can raise it.
+#ifndef EMBEDDED_STACK_SIZE_GRANULARITY
 #define EMBEDDED_STACK_SIZE_GRANULARITY 16
 #endif
 

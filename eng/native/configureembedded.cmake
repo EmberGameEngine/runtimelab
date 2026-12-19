@@ -13,6 +13,8 @@
 # The toolchain file of an embedded platform can set:
 #   NAOT_EMBEDDED_SMALL_GC_SEGMENTS  the GC reserves small segments (FEATURE_SMALL_GC_SEGMENTS), for platforms whose GC
 #                                    window is a few MB of memory taken at startup.
+#   NAOT_EMBEDDED_STACK_SIZE_GRANULARITY  the thread stacks that the runtime and System.Native create are a multiple of
+#                                         this size, for platforms whose pthreads only take whole pages.
 #   NAOT_EMBEDDED_TRYRUN             the platform's answers to the checks that cannot run when cross compiling (see
 #                                    tryrun.embedded.cmake).
 
@@ -49,6 +51,9 @@ macro(naot_embedded_add_compile_definitions)
         endif()
         if(NAOT_EMBEDDED_SMALL_GC_SEGMENTS)
             add_compile_definitions(FEATURE_SMALL_GC_SEGMENTS)
+        endif()
+        if(NAOT_EMBEDDED_STACK_SIZE_GRANULARITY)
+            add_compile_definitions(EMBEDDED_STACK_SIZE_GRANULARITY=${NAOT_EMBEDDED_STACK_SIZE_GRANULARITY})
         endif()
     endif()
 endmacro()

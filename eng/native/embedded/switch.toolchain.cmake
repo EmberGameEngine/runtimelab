@@ -2,6 +2,9 @@
 # and libnx headers of devkitPro for the Cortex-A57, and the LLVM tools next to clang archive. Only the configuration
 # checks link programs, with the devkitA64 driver and the libnx specs, so that they see what newlib and libnx provide.
 
+# libnx only takes whole pages as thread stack sizes, see configureembedded.cmake.
+set(NAOT_EMBEDDED_STACK_SIZE_GRANULARITY 0x1000)
+
 set(CMAKE_SYSTEM_NAME Generic)
 # AArch64 selects the ARM64 model of the runtime, see configureembedded.cmake.
 set(CMAKE_SYSTEM_PROCESSOR aarch64)
